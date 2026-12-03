@@ -1121,7 +1121,7 @@ class LeapmotorApiClient {
   List<Vehicle> _vehicles = [];
 
   // Guardados tras login/restore para poder exportar la sesión
-  String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert;
+  String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3;
 
   LeapmotorApiClient(this.staticClient);
 
@@ -1165,6 +1165,11 @@ class LeapmotorApiClient {
     _signIkmStr = loginData['signIkm']?.toString() ?? '';
     _signSaltStr = loginData['signSalt']?.toString() ?? '';
     _signInfoStr = loginData['signInfo']?.toString() ?? '';
+    final sp = loginData['signParam'];
+    if (sp is Map) {
+      _v2r2 = sp['r2']?.toString() ?? _v2r2;
+      _v2r3 = sp['r3']?.toString() ?? _v2r3;
+    }
     _accountId = loginData['id']?.toString() ?? '';
     _uid = loginData['uid']?.toString() ?? '';
     _base64Cert = loginData['base64Cert']?.toString() ?? '';
@@ -1411,9 +1416,11 @@ class LeapmotorApiClient {
       final pad = '=' * ((4 - raw.length % 4) % 4);
       return url ? base64Url.decode(raw + pad) : base64.decode(raw + pad);
     }
-    final a = dec(_signIkmStr ?? '', url: true);   // firma JWT (base64url)
-    final b = dec(_signSaltStr ?? '');             // r2
-    final c = dec(_signInfoStr ?? '');             // r3
+    final parts = (token ?? '').split('.');
+    final sig = parts.length == 3 ? parts[2] : (_signIkmStr ?? '');
+    final a = dec(sig, url: true);                 // firma JWT del token
+    final b = dec(_v2r2 ?? _signSaltStr ?? '');    // r2 (signParam)
+    final c = dec(_v2r3 ?? _signInfoStr ?? '');    // r3 (signParam)
     final n = [a.length, b.length, c.length].reduce((x, y) => x < y ? x : y);
     final out = Uint8List(n);
     for (var i = 0; i < n; i++) { out[i] = a[i] ^ b[i] ^ c[i]; }
