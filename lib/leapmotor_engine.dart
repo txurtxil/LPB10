@@ -1402,10 +1402,28 @@ class LeapmotorApiClient {
       };
 
 
-  // ---- Firma estilo V1.16.4 (receta verificada de leapmotor-mate) para endpoints BLE ----
+  // ---- Firma v2 estilo V1.16.4 (receta EXACTA de leapmotor-mate) ----
+  Uint8List? _v2KeyCache;
+
+  Uint8List _v2Key() {
+    if (_v2KeyCache != null) return _v2KeyCache!;
+    Uint8List dec(String raw, {bool url = false}) {
+      final pad = '=' * ((4 - raw.length % 4) % 4);
+      return url ? base64Url.decode(raw + pad) : base64.decode(raw + pad);
+    }
+    final a = dec(_signIkmStr ?? '', url: true);   // firma JWT (base64url)
+    final b = dec(_signSaltStr ?? '');             // r2
+    final c = dec(_signInfoStr ?? '');             // r3
+    final n = [a.length, b.length, c.length].reduce((x, y) => x < y ? x : y);
+    final out = Uint8List(n);
+    for (var i = 0; i < n; i++) { out[i] = a[i] ^ b[i] ^ c[i]; }
+    return _v2KeyCache = out;
+  }
+
   Map<String, String> _v16Headers({required Map<String, String> params, required String vin}) {
     final nonce = (10000 + DateTime.now().microsecondsSinceEpoch % 90000).toString() + '.0';
     final timestamp = DateTime.now().millisecondsSinceEpoch.toString();
+    // SOLO los 8 campos base entran en la firma (carvin/cartype van como headers extra)
     final fields = <String, String>{
       'source': 'leapmotor',
       'channel': '1',
@@ -1415,18 +1433,18 @@ class LeapmotorApiClient {
       'nonce': nonce,
       'timestamp': timestamp,
       'deviceId': deviceId ?? '',
-      'carvin': vin,
-      'cartype': 'B10',
-      ...params,
     };
-    final sorted = fields.keys.toList()..sort();
-    final input = sorted.map((k) => fields[k]!).join();
-    final sign = crypto.Hmac(crypto.sha256, _signKey!).convert(utf8.encode(input)).toString();
+    final signed = <String, String>{...fields, ...params};
+    final sorted = signed.keys.toList()..sort();
+    final input = sorted.map((k) => signed[k]!).join();
+    final sign = crypto.Hmac(crypto.sha256, _v2Key()).convert(utf8.encode(input)).toString();
     return {
       ...fields,
       'sign': sign,
       'token': token ?? '',
       'userId': userId ?? '',
+      'carvin': vin,
+      'cartype': 'B10',
       'Content-Type': 'application/json',
       'x-region': 'EU',
       'x-api-signature-version': '2.0',
