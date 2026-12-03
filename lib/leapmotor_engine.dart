@@ -1402,56 +1402,54 @@ class LeapmotorApiClient {
       };
 
 
-  // ---- Firma legacy (old link XFX) para endpoints BLE: md5 corto + headers XFX ----
-  String _md5Short(String input) {
-    final hex = crypto.md5.convert(utf8.encode(input)).toString();
-    return hex.substring(8, 24);
-  }
-
-  Map<String, String> _legacyHeaders() => {
-    'User-Agent': 'okhttp/4.9.3',
-    'APPPlatform': 'Android',
-    'APPVersion': kAppVersion,
-    'APPImei': deviceId ?? '',
-    'C-VERSIONS': 'APP',
-    'XFX-CDN-VRS': 'v4',
-    'XFX-CDN-CROSS-NODE': token ?? '',
-  };
-
-  Map<String, String> _legacySignedParams(Map<String, String> params) {
-    final map = <String, String>{
-      'timespan': DateTime.now().millisecondsSinceEpoch.toString(),
-      'nonce': (10000 + DateTime.now().microsecondsSinceEpoch % 10000000).toString(),
-      'deviceID': deviceId ?? '',
-      'token': token ?? '',
+  // ---- Firma estilo V1.16.4 (receta verificada de leapmotor-mate) para endpoints BLE ----
+  Map<String, String> _v16Headers({required Map<String, String> params, required String vin}) {
+    final nonce = (10000 + DateTime.now().microsecondsSinceEpoch % 90000).toString() + '.0';
+    final timestamp = DateTime.now().millisecondsSinceEpoch.toString();
+    final fields = <String, String>{
+      'source': 'leapmotor',
+      'channel': '1',
+      'acceptLanguage': 'en-US',
+      'version': 'V1.16.4-1',
+      'deviceType': 'android',
+      'nonce': nonce,
+      'timestamp': timestamp,
+      'deviceId': deviceId ?? '',
+      'carvin': vin,
+      'cartype': 'B10',
       ...params,
     };
-    final sorted = map.keys.toList()..sort();
-    final input = sorted.map((k) => map[k]!).join();
-    final sign = _md5Short(input);
-    map.remove('token');
-    map['signStr'] = sign;
-    return map;
+    final sorted = fields.keys.toList()..sort();
+    final input = sorted.map((k) => fields[k]!).join();
+    final sign = crypto.Hmac(crypto.sha256, _signKey!).convert(utf8.encode(input)).toString();
+    return {
+      ...fields,
+      'sign': sign,
+      'token': token ?? '',
+      'userId': userId ?? '',
+      'Content-Type': 'application/json',
+      'x-region': 'EU',
+      'x-api-signature-version': '2.0',
+      'X-P12_ENC_ALG': '1',
+    };
   }
 
   /// Metadatos BLE del vehiculo: MAC del controlador + version de protocolo.
   Future<BleVehicleMetadata> getBleMetadata(String vin) => withTokenRetry(() async {
-    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(
-      queryParameters: {'appVersion': kAppVersion, 'osType': 'Android', 'vin': vin},
-    );
-    final response = await _accountClient!.get(uri, headers: _legacyHeaders());
+    final params = {'vin': vin, 'osType': 'Android', 'appVersion': 'V1.16.4-1'};
+    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(queryParameters: params);
+    final response = await _accountClient!.get(uri, headers: _v16Headers(params: params, vin: vin));
     final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'metadatos BLE'));
     return parseBleMetadata(data);
   });
 
-  /// Certificado de llave digital BLE (firma legacy, form firmado).
+  /// Certificado de llave digital BLE (firma V1.16.4).
   Future<BleCertData> fetchBleCertificate(String vin) => withTokenRetry(() async {
-    final headers = _legacyHeaders();
-    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    final params = {'vin': vin};
     final response = await _accountClient!.post(
       Uri.parse('$kBaseUrl/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys'),
-      headers: headers,
-      body: _legacySignedParams({'vin': vin}),
+      headers: _v16Headers(params: params, vin: vin),
+      body: jsonEncode(params),
     );
     final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'certificado BLE'));
     return parseBleCertificate(data);
