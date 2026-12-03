@@ -281,13 +281,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
 
-                ListTile(
-                  leading: const Icon(Icons.bluetooth),
-                  title: const Text('Llave Bluetooth'),
-                  subtitle: const Text('Desbloqueo por BLE'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BleKeyScreen())),
-                ),
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.notifications_outlined),
@@ -483,6 +476,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => CarBtScreen(client: widget.client, vehicle: widget.vehicle))),
                   ),
+                ListTile(
+                  leading: const Icon(Icons.bluetooth),
+                  title: Text(Localizations.localeOf(context).languageCode == 'es'
+                      ? 'Llave Bluetooth'
+                      : 'Bluetooth key'),
+                  subtitle: Text(Localizations.localeOf(context).languageCode == 'es'
+                      ? 'Desbloqueo por BLE (certificado manual)'
+                      : 'BLE unlock (manual certificate)'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const BleKeyScreen())),
+                ),
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.backup_outlined),
