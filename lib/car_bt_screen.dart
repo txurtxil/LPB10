@@ -244,7 +244,7 @@ class _CarBtScreenState extends State<CarBtScreen> {
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => Navigator.of(context).push(
                               MaterialPageRoute(
-                                  builder: (_) => const BleKeyScreen())),
+                                  builder: (_) => BleKeyScreen(client: widget.client, vinDefault: widget.vehicle?.vin))),
                         ),
                         const Divider(),
                         ..._paired.map((d) {

@@ -52,7 +52,10 @@ class BleKeyService extends ChangeNotifier {
     _scanSub = fbp.FlutterBluePlus.scanResults.listen((results) async {
       for (final r in results) {
         final id = r.device.remoteId.str.toUpperCase().replaceAll(':', '');
-        if (wanted.isNotEmpty && id == wanted) {
+        final match = wanted.isNotEmpty
+            ? id == wanted
+            : r.advertisementData.serviceUuids.contains(serviceUuid);
+        if (match) {
           await _scanSub?.cancel();
           await fbp.FlutterBluePlus.stopScan();
           await _connect(r.device);

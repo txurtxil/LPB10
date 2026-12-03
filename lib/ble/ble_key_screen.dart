@@ -1,10 +1,13 @@
 // Pantalla de configuracion de la llave BLE Leapmotor (developer-mode)
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../leapmotor_engine.dart';
 import 'ble_key_service.dart';
 
 class BleKeyScreen extends StatefulWidget {
-  const BleKeyScreen({super.key});
+  final LeapmotorApiClient? client;
+  final String? vinDefault;
+  const BleKeyScreen({super.key, this.client, this.vinDefault});
   @override
   State<BleKeyScreen> createState() => _BleKeyScreenState();
 }
@@ -20,6 +23,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
   final _acc = TextEditingController();
   final _dev = TextEditingController();
   bool _sm2 = false;
+  bool _cloudBusy = false;
 
   static const _k = ['ble_mac','ble_vin','ble_pub','ble_card','ble_sign','ble_plain','ble_acc','ble_dev','ble_sm2'];
 
@@ -42,6 +46,9 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       _acc.text = p.getString(_k[6]) ?? '';
       _dev.text = p.getString(_k[7]) ?? '';
       _sm2 = p.getBool(_k[8]) ?? false;
+      if (_vin.text.isEmpty && widget.vinDefault != null && widget.vinDefault!.isNotEmpty) {
+        _vin.text = widget.vinDefault!;
+      }
       _apply();
     });
   }
@@ -82,6 +89,39 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     ),
   );
 
+  Future<void> _fetchFromCloud() async {
+    final c = widget.client;
+    final vin = _vin.text.trim();
+    if (c == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Requiere sesion iniciada en la app')));
+      return;
+    }
+    if (vin.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Escribe el VIN primero')));
+      return;
+    }
+    setState(() => _cloudBusy = true);
+    try {
+      final meta = await c.getBleMetadata(vin);
+      final cert = await c.fetchBleCertificate(vin);
+      setState(() {
+        _mac.text = meta.mac;
+        _pub.text = cert.ecdhPublicKey;
+        _card.text = cert.passwordCard;
+        _sign.text = cert.signResult;
+        _plain.text = cert.plainText;
+        _sm2 = cert.keyType == 1;
+      });
+      _apply();
+      await _save();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Datos obtenidos de la nube')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+    } finally {
+      if (mounted) setState(() => _cloudBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -119,6 +159,13 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.tonalIcon(
+                onPressed: _cloudBusy ? null : _fetchFromCloud,
+                icon: _cloudBusy
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.cloud_download),
+                label: const Text('Obtener de la nube'),
+              ),
               FilledButton.icon(onPressed: svc.startScanAndConnect, icon: const Icon(Icons.bluetooth_searching), label: const Text('Conectar')),
               FilledButton.icon(onPressed: svc.state == BleKeyState.ready ? svc.unlock : null, icon: const Icon(Icons.lock_open), label: const Text('Desbloquear')),
               FilledButton.icon(onPressed: svc.state == BleKeyState.ready ? svc.lock : null, icon: const Icon(Icons.lock), label: const Text('Bloquear')),

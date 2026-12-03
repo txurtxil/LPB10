@@ -1,3 +1,4 @@
+import 'ble/ble_key_provision.dart';
 import 'tsp_sharecar.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -1399,6 +1400,33 @@ class LeapmotorApiClient {
         'rightRearTirePressureState': 0,
         'sentryMode': 0,
       };
+
+
+  /// Metadatos BLE del vehiculo: MAC del controlador + version de protocolo.
+  /// GET carownerservice/v3/api/vehicleinfo/commonConfig (header token).
+  Future<BleVehicleMetadata> getBleMetadata(String vin) => withTokenRetry(() async {
+    final headers = _signedHeaders(vin: vin, bodyParams: {'appVersion': '1.9.1', 'osType': 'Android', 'vin': vin})..addAll(_authHeaders());
+    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(
+      queryParameters: {'appVersion': '1.9.1', 'osType': 'Android', 'vin': vin},
+    );
+    final response = await _accountClient!.get(uri, headers: headers);
+    final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'metadatos BLE'));
+    return parseBleMetadata(data);
+  });
+
+  /// Certificado de llave digital BLE del vehiculo.
+  /// POST carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys.
+  Future<BleCertData> fetchBleCertificate(String vin) => withTokenRetry(() async {
+    final headers = _signedHeaders(vin: vin, bodyParams: {'vin': vin})..addAll(_authHeaders());
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    final response = await _accountClient!.post(
+      Uri.parse('$kBaseUrl/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys'),
+      headers: headers,
+      body: {'vin': vin},
+    );
+    final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'certificado BLE'));
+    return parseBleCertificate(data);
+  });
 
   Future<VehicleStatus> getVehicleStatus(String vin) async {
     if (modoDemo) {
