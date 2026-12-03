@@ -24,6 +24,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
   final _dev = TextEditingController();
   bool _sm2 = false;
   bool _cloudBusy = false;
+  String _cloudError = '';
 
   static const _k = ['ble_mac','ble_vin','ble_pub','ble_card','ble_sign','ble_plain','ble_acc','ble_dev','ble_sm2'];
 
@@ -114,6 +115,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       });
       _apply();
       await _save();
+      setState(() => _cloudError = '');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Datos obtenidos de la nube')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
@@ -155,6 +157,14 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
               ),
             ),
           ),
+          if (_cloudError.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: SelectableText(
+                _cloudError,
+                style: const TextStyle(fontSize: 12, color: Colors.orangeAccent),
+              ),
+            ),
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
