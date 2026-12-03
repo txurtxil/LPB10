@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'ble/ble_key_screen.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'car_log_screen.dart';
 import 'car_bt_screen.dart';
@@ -476,18 +475,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => CarBtScreen(client: widget.client, vehicle: widget.vehicle))),
                   ),
-                ListTile(
-                  leading: const Icon(Icons.bluetooth),
-                  title: Text(Localizations.localeOf(context).languageCode == 'es'
-                      ? 'Llave Bluetooth'
-                      : 'Bluetooth key'),
-                  subtitle: Text(Localizations.localeOf(context).languageCode == 'es'
-                      ? 'Desbloqueo por BLE (certificado manual)'
-                      : 'BLE unlock (manual certificate)'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const BleKeyScreen())),
-                ),
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.backup_outlined),

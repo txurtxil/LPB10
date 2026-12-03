@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'ble/ble_key_screen.dart';
 import 'car_bt_bridge.dart';
 import 'leapmotor_engine.dart';
 
@@ -231,7 +232,22 @@ class _CarBtScreenState extends State<CarBtScreen> {
                 else
                   Expanded(
                     child: ListView(
-                      children: _paired.map((d) {
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.bluetooth),
+                          title: Text(es
+                              ? 'Llave Bluetooth (app)'
+                              : 'Bluetooth key (app)'),
+                          subtitle: Text(es
+                              ? 'Desbloqueo/bloqueo por BLE'
+                              : 'BLE lock/unlock'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => const BleKeyScreen())),
+                        ),
+                        const Divider(),
+                        ..._paired.map((d) {
                         final marcado = _seleccion.contains(d.mac);
                         return CheckboxListTile(
                           value: marcado,
@@ -248,7 +264,8 @@ class _CarBtScreenState extends State<CarBtScreen> {
                             });
                           },
                         );
-                      }).toList(),
+                        }),
+                      ],
                     ),
                   ),
                 if (widget.client != null && widget.vehicle != null) ...[
