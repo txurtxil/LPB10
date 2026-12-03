@@ -1,0 +1,133 @@
+// Pantalla de configuracion de la llave BLE Leapmotor (developer-mode)
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'ble_key_service.dart';
+
+class BleKeyScreen extends StatefulWidget {
+  const BleKeyScreen({super.key});
+  @override
+  State<BleKeyScreen> createState() => _BleKeyScreenState();
+}
+
+class _BleKeyScreenState extends State<BleKeyScreen> {
+  late BleKeyService svc;
+  final _mac = TextEditingController();
+  final _vin = TextEditingController();
+  final _pub = TextEditingController();
+  final _card = TextEditingController();
+  final _sign = TextEditingController();
+  final _plain = TextEditingController();
+  final _acc = TextEditingController();
+  final _dev = TextEditingController();
+  bool _sm2 = false;
+
+  static const _k = ['ble_mac','ble_vin','ble_pub','ble_card','ble_sign','ble_plain','ble_acc','ble_dev','ble_sm2'];
+
+  @override
+  void initState() {
+    super.initState();
+    svc = BleKeyService(BleKeyConfig());
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    setState(() {
+      _mac.text = p.getString(_k[0]) ?? '';
+      _vin.text = p.getString(_k[1]) ?? '';
+      _pub.text = p.getString(_k[2]) ?? '';
+      _card.text = p.getString(_k[3]) ?? '';
+      _sign.text = p.getString(_k[4]) ?? '';
+      _plain.text = p.getString(_k[5]) ?? '';
+      _acc.text = p.getString(_k[6]) ?? '';
+      _dev.text = p.getString(_k[7]) ?? '';
+      _sm2 = p.getBool(_k[8]) ?? false;
+      _apply();
+    });
+  }
+
+  void _apply() {
+    svc.config
+      ..mac = _mac.text.trim()
+      ..vin = _vin.text.trim()
+      ..ecdhPublicKey = _pub.text.trim()
+      ..passwordCard = _card.text.trim()
+      ..signResult = _sign.text.trim()
+      ..plainText = _plain.text.trim()
+      ..accountId = _acc.text.trim()
+      ..deviceId = _dev.text.trim()
+      ..keyType = _sm2 ? 1 : 2;
+  }
+
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_k[0], _mac.text.trim());
+    await p.setString(_k[1], _vin.text.trim());
+    await p.setString(_k[2], _pub.text.trim());
+    await p.setString(_k[3], _card.text.trim());
+    await p.setString(_k[4], _sign.text.trim());
+    await p.setString(_k[5], _plain.text.trim());
+    await p.setString(_k[6], _acc.text.trim());
+    await p.setString(_k[7], _dev.text.trim());
+    await p.setBool(_k[8], _sm2);
+  }
+
+  Widget _f(TextEditingController c, String label, {int maxLines = 1}) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    child: TextField(
+      controller: c,
+      maxLines: maxLines,
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+      onChanged: (_) { _apply(); _save(); },
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Llave Bluetooth')),
+      body: ListView(
+        children: [
+          const SizedBox(height: 8),
+          _f(_mac, 'MAC del controlador BLE (AA:BB:CC:DD:EE:FF)'),
+          _f(_vin, 'VIN'),
+          SwitchListTile(
+            title: const Text('Criptografia SM2 (off = EC P-256)'),
+            value: _sm2,
+            onChanged: (v) { setState(() => _sm2 = v); _apply(); _save(); },
+          ),
+          _f(_pub, 'ecdhPublicKey (base64, del certificado)'),
+          _f(_card, 'passwordCard (>=80 chars)', maxLines: 2),
+          _f(_sign, 'signResult (base64)'),
+          _f(_plain, 'plainText (campos ; del cert)'),
+          _f(_acc, 'accountId'),
+          _f(_dev, 'deviceId'),
+          const SizedBox(height: 12),
+          AnimatedBuilder(
+            animation: svc,
+            builder: (_, __) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text('Estado: ${svc.status}', style: const TextStyle(fontSize: 15)),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.icon(onPressed: svc.startScanAndConnect, icon: const Icon(Icons.bluetooth_searching), label: const Text('Conectar')),
+              FilledButton.icon(onPressed: svc.state == BleKeyState.ready ? svc.unlock : null, icon: const Icon(Icons.lock_open), label: const Text('Desbloquear')),
+              FilledButton.icon(onPressed: svc.state == BleKeyState.ready ? svc.lock : null, icon: const Icon(Icons.lock), label: const Text('Bloquear')),
+              OutlinedButton(onPressed: svc.disconnect, child: const Text('Desconectar')),
+            ]),
+          ),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}

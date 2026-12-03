@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'ble/ble_key_screen.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'car_log_screen.dart';
 import 'car_bt_screen.dart';
@@ -278,6 +279,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await setPvpcAlert(v);
                     if (mounted) setState(() => _pvpcAlert = v);
                   },
+                ),
+
+                ListTile(
+                  leading: const Icon(Icons.bluetooth),
+                  title: const Text('Llave Bluetooth'),
+                  subtitle: const Text('Desbloqueo por BLE'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BleKeyScreen())),
                 ),
                 const Divider(),
                 ListTile(

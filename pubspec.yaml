@@ -1,7 +1,7 @@
 name: lmb10
 description: "Leapmotor B10 Client mTLS"
 publish_to: 'none'
-version: 3.60.270-beta.24+2026120101
+version: 3.60.271-beta.25+2026120102
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -18,6 +18,7 @@ dependencies:
   connectivity_plus: ^7.2.0
   crypto: ^3.0.7
   pointycastle: ^4.0.0
+  flutter_blue_plus: ^1.35.3
   home_widget: ^0.9.3
   workmanager: ^0.9.0+3
   flutter_local_notifications: ^22.0.1

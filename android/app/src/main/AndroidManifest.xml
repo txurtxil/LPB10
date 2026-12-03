@@ -19,6 +19,8 @@
          no entrega el broadcast en absoluto (no es solo que falte el
          nombre/MAC, como se penso al principio: no llega nada). -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+<uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
     <!-- Auto Backup del sistema: copia automatica de los datos de la app en
          la cuenta de Google del usuario (restaura solo al reinstalar/cambiar
          de movil, sin OAuth ni gestion). Reglas explicitas en res/xml:
