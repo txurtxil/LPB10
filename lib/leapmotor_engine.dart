@@ -1402,27 +1402,56 @@ class LeapmotorApiClient {
       };
 
 
+  // ---- Firma legacy (old link XFX) para endpoints BLE: md5 corto + headers XFX ----
+  String _md5Short(String input) {
+    final hex = crypto.md5.convert(utf8.encode(input)).toString();
+    return hex.substring(8, 24);
+  }
+
+  Map<String, String> _legacyHeaders() => {
+    'User-Agent': 'okhttp/4.9.3',
+    'APPPlatform': 'Android',
+    'APPVersion': kAppVersion,
+    'APPImei': deviceId ?? '',
+    'C-VERSIONS': 'APP',
+    'XFX-CDN-VRS': 'v4',
+    'XFX-CDN-CROSS-NODE': token ?? '',
+  };
+
+  Map<String, String> _legacySignedParams(Map<String, String> params) {
+    final map = <String, String>{
+      'timespan': DateTime.now().millisecondsSinceEpoch.toString(),
+      'nonce': (10000 + DateTime.now().microsecondsSinceEpoch % 10000000).toString(),
+      'deviceID': deviceId ?? '',
+      'token': token ?? '',
+      ...params,
+    };
+    final sorted = map.keys.toList()..sort();
+    final input = sorted.map((k) => map[k]!).join();
+    final sign = _md5Short(input);
+    map.remove('token');
+    map['signStr'] = sign;
+    return map;
+  }
+
   /// Metadatos BLE del vehiculo: MAC del controlador + version de protocolo.
-  /// GET carownerservice/v3/api/vehicleinfo/commonConfig (header token).
   Future<BleVehicleMetadata> getBleMetadata(String vin) => withTokenRetry(() async {
-    final headers = _signedHeaders(vin: vin, bodyParams: {'appVersion': '1.9.1', 'osType': 'Android', 'vin': vin})..addAll(_authHeaders());
     final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(
-      queryParameters: {'appVersion': '1.9.1', 'osType': 'Android', 'vin': vin},
+      queryParameters: {'appVersion': kAppVersion, 'osType': 'Android', 'vin': vin},
     );
-    final response = await _accountClient!.get(uri, headers: headers);
+    final response = await _accountClient!.get(uri, headers: _legacyHeaders());
     final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'metadatos BLE'));
     return parseBleMetadata(data);
   });
 
-  /// Certificado de llave digital BLE del vehiculo.
-  /// POST carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys.
+  /// Certificado de llave digital BLE (firma legacy, form firmado).
   Future<BleCertData> fetchBleCertificate(String vin) => withTokenRetry(() async {
-    final headers = _signedHeaders(vin: vin, bodyParams: {'vin': vin})..addAll(_authHeaders());
+    final headers = _legacyHeaders();
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
     final response = await _accountClient!.post(
       Uri.parse('$kBaseUrl/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys'),
       headers: headers,
-      body: {'vin': vin},
+      body: _legacySignedParams({'vin': vin}),
     );
     final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'certificado BLE'));
     return parseBleCertificate(data);
