@@ -90,6 +90,27 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     ),
   );
 
+  Future<(String, String)?> _askCredentials() async {
+    final em = TextEditingController();
+    final pw = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Faltan r2/r3 (signParam)'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: em, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email Leapmotor')),
+          TextField(controller: pw, obscureText: true, decoration: const InputDecoration(labelText: 'Contrasena')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Capturar')),
+        ],
+      ),
+    );
+    if (ok != true) return null;
+    return (em.text.trim(), pw.text);
+  }
+
   Future<void> _fetchFromCloud() async {
     final c = widget.client;
     final vin = _vin.text.trim();
@@ -99,6 +120,19 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     }
     if (vin.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Escribe el VIN primero')));
+      return;
+    }
+    final ready0 = await c.bleV2Ready();
+    final creds = await _askCredentials();
+    if (creds == null) {
+      setState(() => _cloudError = 'cancelado ready0=' + ready0.toString());
+      return;
+    }
+    setState(() => _cloudBusy = true);
+    final diag = await c.captureV2SignParam(creds.$1, creds.$2);
+    if (!(await c.bleV2Ready())) {
+      setState(() => _cloudBusy = false);
+      setState(() => _cloudError = 'v2login fallo: ' + diag);
       return;
     }
     setState(() => _cloudBusy = true);

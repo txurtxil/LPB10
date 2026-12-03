@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:http/io_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:pointycastle/export.dart' as pc;
@@ -1166,12 +1167,13 @@ class LeapmotorApiClient {
     _signIkmStr = loginData['signIkm']?.toString() ?? '';
     _signSaltStr = loginData['signSalt']?.toString() ?? '';
     _signInfoStr = loginData['signInfo']?.toString() ?? '';
+    await _fetchSignParamV2(email, password);
     final sp = loginData['signParam'];
     if (sp is Map) {
       _v2r2 = sp['r2']?.toString() ?? _v2r2;
       _v2r3 = sp['r3']?.toString() ?? _v2r3;
     }
-    _bleDiag = 'keys=[' + loginData.keys.join(",") + '] sp=' + (sp is Map ? 'OK' : 'MISSING') + ' tokSegs=' + (token ?? '').split('.').length.toString();
+    _bleDiag = _bleDiag + ' || keys=[' + loginData.keys.join(",") + '] sp=' + (sp is Map ? 'OK' : 'MISSING') + ' tokSegs=' + (token ?? '').split('.').length.toString();
     _accountId = loginData['id']?.toString() ?? '';
     _uid = loginData['uid']?.toString() ?? '';
     _base64Cert = loginData['base64Cert']?.toString() ?? '';
@@ -1410,6 +1412,76 @@ class LeapmotorApiClient {
 
 
   // ---- Firma v2 estilo V1.16.4 (receta EXACTA de leapmotor-mate) ----
+  /// Login v2 para capturar signParam.r2/r3 (firma = SHA-256 plano MAYUSCULAS sobre valores ordenados).
+  Future<void> _fetchSignParamV2(String email, String password) async {
+    try {
+      final core = <String, String>{
+        'source': 'leapmotor',
+        'channel': '1',
+        'acceptLanguage': 'en-US',
+        'version': 'V1.16.4-1',
+        'deviceType': 'android',
+        'nonce': (10000 + DateTime.now().microsecondsSinceEpoch % 90000).toString() + '.0',
+        'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
+        'deviceId': deviceId ?? '',
+      };
+      final body = {'identifier': email, 'identifierType': '2', 'security': password};
+      final signed = <String, String>{...core, ...body};
+      final sorted = signed.keys.toList()..sort();
+      final msg = sorted.map((k) => signed[k]!).join();
+      final sign = crypto.sha256.convert(utf8.encode(msg)).toString().toUpperCase();
+      final headers = <String, String>{
+        ...core,
+        'sign': sign,
+        'carvin': '',
+        'cartype': '',
+        'Content-Type': 'application/json',
+        'x-region': 'EU',
+        'x-api-signature-version': '2.0',
+        'X-P12_ENC_ALG': '1',
+      };
+      var lastErr = 'sin intento';
+      for (final host in [kBaseUrl, 'https://app-gw-global-master.leapmotor.com']) {
+        try {
+          final resp = await _accountClient!.post(
+            Uri.parse(host + '/base/base-user/account/v1/login'),
+            headers: headers,
+            body: jsonEncode(body),
+          );
+          final env = jsonDecode(resp.body);
+          final data = env is Map ? env['data'] : null;
+          if (data is Map && data['signParam'] is Map) {
+            _v2r2 = data['signParam']['r2']?.toString() ?? _v2r2;
+            _v2r3 = data['signParam']['r3']?.toString() ?? _v2r3;
+            try {
+              final pr = await SharedPreferences.getInstance();
+              await pr.setString('ble_v2r2', _v2r2 ?? '');
+              await pr.setString('ble_v2r3', _v2r3 ?? '');
+            } catch (_) {}
+            _bleDiag = 'v2login OK host=' + host + ' r2=' + (_v2r2 != null).toString();
+            return;
+          }
+          lastErr = host + ' http=' + resp.statusCode.toString() + ' body=' + resp.body.substring(0, resp.body.length < 160 ? resp.body.length : 160);
+        } catch (e) {
+          lastErr = host + ' EXC ' + e.toString().substring(0, 120);
+        }
+      }
+      _bleDiag = _bleDiag + ' | v2login FAIL ' + lastErr;
+    } catch (_) {}
+  }
+
+  Future<void> _ensureV2Params() async {
+    if ((_v2r2 != null && _v2r2!.isNotEmpty) && (_v2r3 != null && _v2r3!.isNotEmpty)) return;
+    try {
+      final pr = await SharedPreferences.getInstance();
+      _v2r2 ??= pr.getString('ble_v2r2');
+      _v2r3 ??= pr.getString('ble_v2r3');
+      if ((_v2r2 != null && _v2r2!.isNotEmpty) && (_v2r3 != null && _v2r3!.isNotEmpty)) {
+        _v2KeyCache = null;
+      }
+    } catch (_) {}
+  }
+
   Uint8List? _v2KeyCache;
 
   Uint8List _v2Key() {
@@ -1417,6 +1489,9 @@ class LeapmotorApiClient {
     Uint8List dec(String raw, {bool url = false}) {
       final pad = '=' * ((4 - raw.length % 4) % 4);
       return url ? base64Url.decode(raw + pad) : base64.decode(raw + pad);
+    }
+    if (_v2r2 == null || _v2r3 == null) {
+      throw StateError('r2/r3 no capturados (v2login fallo). ' + _bleDiag);
     }
     final parts = (token ?? '').split('.');
     final sig = parts.length == 3 ? parts[2] : (_signIkmStr ?? '');
@@ -1461,8 +1536,25 @@ class LeapmotorApiClient {
     };
   }
 
+  /// true si r2/r3 disponibles (cargados de memoria o de prefs).
+  Future<bool> bleV2Ready() async {
+    await _ensureV2Params();
+    final ok = _v2r2 != null && _v2r2!.isNotEmpty && _v2r3 != null && _v2r3!.isNotEmpty;
+    _bleDiag = 'ready=' + ok.toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString();
+    return ok;
+  }
+
+  /// Captura signParam.r2/r3 via login v2 con las credenciales dadas. Devuelve el diag.
+  Future<String> captureV2SignParam(String email, String password) async {
+    _bleDiag = _bleDiag + ' | capture(' + email.length.toString() + ')';
+    await _fetchSignParamV2(email, password);
+    _bleDiag = _bleDiag + ' | done r2len=' + (_v2r2?.length ?? -1).toString();
+    return _bleDiag;
+  }
+
   /// Metadatos BLE del vehiculo: MAC del controlador + version de protocolo.
   Future<BleVehicleMetadata> getBleMetadata(String vin) => withTokenRetry(() async {
+    await _ensureV2Params();
     final params = {'vin': vin, 'osType': 'Android', 'appVersion': 'V1.16.4-1'};
     final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(queryParameters: params);
     try {
@@ -1476,6 +1568,7 @@ class LeapmotorApiClient {
 
   /// Certificado de llave digital BLE (firma V1.16.4).
   Future<BleCertData> fetchBleCertificate(String vin) => withTokenRetry(() async {
+    await _ensureV2Params();
     final params = {'vin': vin};
     final response = await _accountClient!.post(
       Uri.parse('$kBaseUrl/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys'),
