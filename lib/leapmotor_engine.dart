@@ -1122,6 +1122,7 @@ class LeapmotorApiClient {
 
   // Guardados tras login/restore para poder exportar la sesión
   String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3;
+  String _bleDiag = '';
 
   LeapmotorApiClient(this.staticClient);
 
@@ -1170,6 +1171,7 @@ class LeapmotorApiClient {
       _v2r2 = sp['r2']?.toString() ?? _v2r2;
       _v2r3 = sp['r3']?.toString() ?? _v2r3;
     }
+    _bleDiag = 'keys=[' + loginData.keys.join(",") + '] sp=' + (sp is Map ? 'OK' : 'MISSING') + ' tokSegs=' + (token ?? '').split('.').length.toString();
     _accountId = loginData['id']?.toString() ?? '';
     _uid = loginData['uid']?.toString() ?? '';
     _base64Cert = loginData['base64Cert']?.toString() ?? '';
@@ -1463,9 +1465,13 @@ class LeapmotorApiClient {
   Future<BleVehicleMetadata> getBleMetadata(String vin) => withTokenRetry(() async {
     final params = {'vin': vin, 'osType': 'Android', 'appVersion': 'V1.16.4-1'};
     final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(queryParameters: params);
-    final response = await _accountClient!.get(uri, headers: _v16Headers(params: params, vin: vin));
-    final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'metadatos BLE'));
-    return parseBleMetadata(data);
+    try {
+      final response = await _accountClient!.get(uri, headers: _v16Headers(params: params, vin: vin));
+      final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'metadatos BLE'));
+      return parseBleMetadata(data);
+    } catch (e) {
+      throw Exception('DIAG[' + _bleDiag + '] :: ' + e.toString());
+    }
   });
 
   /// Certificado de llave digital BLE (firma V1.16.4).
