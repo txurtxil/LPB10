@@ -1167,7 +1167,9 @@ class LeapmotorApiClient {
       headers: headers, body: jsonEncode(body));
     Map<String, dynamic> env;
     try { env = jsonDecode(resp.body) as Map<String, dynamic>; } catch (_) { throw LeapmotorApiException(resp.statusCode, 'login parse'); }
-    if (env['code'].toString() != '0') throw LeapmotorApiException(int.tryParse(env['code'].toString()) ?? -1, env['messsage'].toString());
+    final hk = headers.keys.toList()..sort();
+    final reqDump = 'REQ ' + hk.map((k) => k + '=' + (k == 'sign' ? headers[k]!.substring(0, 14) : headers[k]!)).join('&') + ' | BODY id=' + email + ' it=' + body['identifierType']!.toString() + ' pwlen=' + password.length.toString() + ' pw=' + crypto.sha256.convert(utf8.encode(password)).toString().substring(0, 8);
+    if (env['code'].toString() != '0') throw LeapmotorApiException(int.tryParse(env['code'].toString()) ?? -1, (env['messsage'] ?? 'err').toString() + ' | ' + reqDump);
     final d = env['data'] as Map<String, dynamic>?;
     if (d == null) throw LeapmotorApiException(0, 'Missing login data');
 
