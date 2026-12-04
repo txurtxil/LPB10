@@ -135,7 +135,6 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       setState(() => _cloudError = 'v2login fallo: ' + diag);
       return;
     }
-    setState(() => _cloudBusy = true);
     try {
       final meta = await c.getBleMetadata(vin);
       final cert = await c.fetchBleCertificate(vin);
@@ -152,11 +151,13 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       setState(() => _cloudError = '');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Datos obtenidos de la nube')));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      setState(() => _cloudError = e.toString());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: ' + e.toString())));
     } finally {
       if (mounted) setState(() => _cloudBusy = false);
     }
   }
+
 
   @override
   Widget build(BuildContext context) {

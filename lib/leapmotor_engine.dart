@@ -1,3 +1,4 @@
+import 'ble/ble_app_cert.dart';
 import 'ble/ble_key_provision.dart';
 import 'tsp_sharecar.dart';
 import 'dart:convert';
@@ -1123,6 +1124,7 @@ class LeapmotorApiClient {
 
   // Guardados tras login/restore para poder exportar la sesión
   String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3;
+  String? _v2Token, _v2UserId;
   String _bleDiag = '';
 
   LeapmotorApiClient(this.staticClient);
@@ -1441,9 +1443,9 @@ class LeapmotorApiClient {
         'X-P12_ENC_ALG': '1',
       };
       var lastErr = 'sin intento';
-      for (final host in [kBaseUrl, 'https://app-gw-global-master.leapmotor.com']) {
+      for (final host in ['https://app-gw-global-master.leapmotor-international.de', kBaseUrl, 'https://app-gw-global-master.leapmotor.com']) {
         try {
-          final resp = await _accountClient!.post(
+          final resp = await _bleHttp().post(
             Uri.parse(host + '/base/base-user/account/v1/login'),
             headers: headers,
             body: jsonEncode(body),
@@ -1453,6 +1455,11 @@ class LeapmotorApiClient {
           if (data is Map && data['signParam'] is Map) {
             _v2r2 = data['signParam']['r2']?.toString() ?? _v2r2;
             _v2r3 = data['signParam']['r3']?.toString() ?? _v2r3;
+            _v2Token = data['accessToken']?.toString() ?? _v2Token;
+            _v2UserId = (data['userId'] ?? data['uid'] ?? data['accountId'])?.toString() ?? _v2UserId;
+            _v2KeyCache = null;
+            _v2UserId = _v2UserId ?? data['userId']?.toString();
+            _bleDiag = _bleDiag + ' | v2token=' + (_v2Token != null).toString() + ' v2keys=' + data.keys.join(',') + ' v2keyfix46';
             try {
               final pr = await SharedPreferences.getInstance();
               await pr.setString('ble_v2r2', _v2r2 ?? '');
@@ -1462,12 +1469,17 @@ class LeapmotorApiClient {
             return;
           }
           lastErr = host + ' http=' + resp.statusCode.toString() + ' body=' + resp.body.substring(0, resp.body.length < 160 ? resp.body.length : 160);
+          _bleDiag = _bleDiag + ' | try ' + lastErr;
         } catch (e) {
-          lastErr = host + ' EXC ' + e.toString().substring(0, 120);
+          final em = e.toString();
+          lastErr = host + ' EXC ' + em.substring(0, em.length < 160 ? em.length : 160);
         }
       }
       _bleDiag = _bleDiag + ' | v2login FAIL ' + lastErr;
-    } catch (_) {}
+    } catch (e) {
+      final em = e.toString();
+      _bleDiag = _bleDiag + ' | v2login OUTER ' + em.substring(0, em.length < 200 ? em.length : 200);
+    }
   }
 
   Future<void> _ensureV2Params() async {
@@ -1482,6 +1494,24 @@ class LeapmotorApiClient {
     } catch (_) {}
   }
 
+  IOClient? _bleHttpClientField;
+  IOClient _bleHttp() {
+    if (_bleHttpClientField != null) return _bleHttpClientField!;
+    try {
+      final ctx = SecurityContext(withTrustedRoots: true);
+      ctx.useCertificateChainBytes(utf8.encode(utf8.decode(base64Decode(kLeapAppCertPemB64))));
+      ctx.usePrivateKeyBytes(utf8.encode(utf8.decode(base64Decode(kLeapAppKeyPemB64))));
+      try { ctx.setTrustedCertificatesBytes(utf8.encode(utf8.decode(base64Decode(kLeapSubCaPemB64)))); } catch (_) {}
+      _bleHttpClientField = IOClient(HttpClient(context: ctx));
+      _bleDiag = _bleDiag + ' | appcert ok';
+    } catch (e) {
+      final em = e.toString();
+      _bleDiag = _bleDiag + ' | appcert FAIL ' + em.substring(0, em.length < 100 ? em.length : 100);
+      _bleHttpClientField = _accountClient!;
+    }
+    return _bleHttpClientField!;
+  }
+
   Uint8List? _v2KeyCache;
 
   Uint8List _v2Key() {
@@ -1493,7 +1523,8 @@ class LeapmotorApiClient {
     if (_v2r2 == null || _v2r3 == null) {
       throw StateError('r2/r3 no capturados (v2login fallo). ' + _bleDiag);
     }
-    final parts = (token ?? '').split('.');
+    final tokForKey = (_v2Token != null && _v2Token!.isNotEmpty) ? _v2Token! : (token ?? '');
+    final parts = tokForKey.split('.');
     final sig = parts.length == 3 ? parts[2] : (_signIkmStr ?? '');
     final a = dec(sig, url: true);                 // firma JWT del token
     final b = dec(_v2r2 ?? _signSaltStr ?? '');    // r2 (signParam)
@@ -1525,8 +1556,8 @@ class LeapmotorApiClient {
     return {
       ...fields,
       'sign': sign,
-      'token': token ?? '',
-      'userId': userId ?? '',
+      'token': _v2Token ?? token ?? '',
+      'userId': _v2UserId ?? userId ?? '',
       'carvin': vin,
       'cartype': 'B10',
       'Content-Type': 'application/json',
@@ -1540,7 +1571,7 @@ class LeapmotorApiClient {
   Future<bool> bleV2Ready() async {
     await _ensureV2Params();
     final ok = _v2r2 != null && _v2r2!.isNotEmpty && _v2r3 != null && _v2r3!.isNotEmpty;
-    _bleDiag = 'ready=' + ok.toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString();
+    _bleDiag = _bleDiag + ' | ready=' + ok.toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString();
     return ok;
   }
 
@@ -1556,9 +1587,9 @@ class LeapmotorApiClient {
   Future<BleVehicleMetadata> getBleMetadata(String vin) => withTokenRetry(() async {
     await _ensureV2Params();
     final params = {'vin': vin, 'osType': 'Android', 'appVersion': 'V1.16.4-1'};
-    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(queryParameters: params);
+    final uri = Uri.parse('https://app-gw-global-master.leapmotor-international.de/carownerservice/v3/api/vehicleinfo/commonConfig').replace(queryParameters: params);
     try {
-      final response = await _accountClient!.get(uri, headers: _v16Headers(params: params, vin: vin));
+      final response = await _bleHttp().get(uri, headers: _v16Headers(params: params, vin: vin));
       final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'metadatos BLE'));
       return parseBleMetadata(data);
     } catch (e) {
@@ -1570,8 +1601,8 @@ class LeapmotorApiClient {
   Future<BleCertData> fetchBleCertificate(String vin) => withTokenRetry(() async {
     await _ensureV2Params();
     final params = {'vin': vin};
-    final response = await _accountClient!.post(
-      Uri.parse('$kBaseUrl/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys'),
+    final response = await _bleHttp().post(
+      Uri.parse('https://app-gw-global-master.leapmotor-international.de/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys'),
       headers: _v16Headers(params: params, vin: vin),
       body: jsonEncode(params),
     );
