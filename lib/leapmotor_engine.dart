@@ -1138,8 +1138,9 @@ class LeapmotorApiClient {
 
   Map<String, String> _baseHeaders(String nonce, String timestamp, String sign) => {
         'acceptLanguage': kLanguage, 'channel': kChannel, 'deviceType': kDeviceType, 'source': kSource,
-        'version': kAppVersion, 'nonce': nonce, 'deviceId': deviceId, 'timestamp': timestamp, 'sign': sign,
+        'version': _apiVersion, 'nonce': nonce, 'deviceId': deviceId, 'timestamp': timestamp, 'sign': sign,
         'X-P12_ENC_ALG': kP12EncAlg, 'Content-Type': 'application/x-www-form-urlencoded',
+        if (_isV2) ...{'x-api-signature-version': '2.0', 'x-region': 'EU', 'carvin': '', 'cartype': ''},
       };
 
   String _nonce() => (Random().nextInt(9900000) + 100000).toString();
@@ -1147,48 +1148,46 @@ class LeapmotorApiClient {
   Map<String, String> _authHeaders() => {'userId': userId!, 'token': token!};
 
   Future<void> login(String email, String password) async {
-    final nonce = _nonce();
-    final timestamp = _ts();
-    final signInput = [
-      kLanguage, kDeviceType, deviceId, '1', email, '0', '1', nonce, password, kPolicyId, kSource, timestamp, kAppVersion,
-    ].join('');
-    final sign = crypto.sha256.convert(utf8.encode(signInput)).toString();
-    final headers = _baseHeaders(nonce, timestamp, sign);
-    final body = 'isRecoverAcct=0&password=${Uri.encodeComponent(password)}&policyId=$kPolicyId'
-        '&loginMethod=1&email=${Uri.encodeComponent(email)}';
+    // v2 login: el endpoint viejo fue apagado por Leapmotor (Error 17).
+    final core = <String, String>{
+      'source': 'leapmotor', 'channel': '1', 'acceptLanguage': kLanguage,
+      'version': 'V1.16.4-1', 'deviceType': 'android',
+      'nonce': _nonce(), 'timestamp': _ts(), 'deviceId': deviceId ?? '',
+    };
+    final body = {'identifier': email, 'identifierType': '2', 'security': password};
+    final signed = <String, String>{...core, ...body};
+    final sk = signed.keys.toList()..sort();
+    final sign = crypto.sha256.convert(utf8.encode(sk.map((k) => signed[k]!).join())).toString().toUpperCase();
+    final headers = <String, String>{
+      ...core, 'sign': sign, 'carvin': '', 'cartype': '', 'Content-Type': 'application/json',
+      'x-region': 'EU', 'x-api-signature-version': '2.0', 'X-P12_ENC_ALG': kP12EncAlg,
+    };
+    final resp = await _bleHttp().post(
+      Uri.parse('https://app-gw-global-master.leapmotor-international.de/base/base-user/account/v1/login'),
+      headers: headers, body: jsonEncode(body));
+    Map<String, dynamic> env;
+    try { env = jsonDecode(resp.body) as Map<String, dynamic>; } catch (_) { throw LeapmotorApiException(resp.statusCode, 'login parse'); }
+    if (env['code'].toString() != '0') throw LeapmotorApiException(int.tryParse(env['code'].toString()) ?? -1, env['messsage'].toString());
+    final d = env['data'] as Map<String, dynamic>?;
+    if (d == null) throw LeapmotorApiException(0, 'Missing login data');
 
-    final response =
-        await staticClient.post(Uri.parse('$kBaseUrl/carownerservice/oversea/acct/v1/login'), headers: headers, body: body);
-    final data = _parseBody(response.statusCode, response.body, 'login');
-    final loginData = data['data'] as Map<String, dynamic>?;
-    if (loginData == null) throw LeapmotorApiException(0, 'Missing login data');
-
-    userId = loginData['id']?.toString();
-    token = loginData['token']?.toString();
-    refreshToken = loginData['refreshToken']?.toString() ?? '';
-    _signIkmStr = loginData['signIkm']?.toString() ?? '';
-    _signSaltStr = loginData['signSalt']?.toString() ?? '';
-    _signInfoStr = loginData['signInfo']?.toString() ?? '';
-    await _fetchSignParamV2(email, password);
-    final sp = loginData['signParam'];
+    token = d['accessToken']?.toString();
+    userId = d['uid']?.toString();
+    refreshToken = d['refreshToken']?.toString() ?? '';
+    _accountId = d['accountId']?.toString() ?? '';
+    _uid = d['uid']?.toString() ?? '';
+    _base64Cert = d['base64Cert']?.toString() ?? '';
+    _v2Token = token;
+    _v2UserId = userId;
+    _v2KeyCache = null;
+    final sp = d['signParam'];
     if (sp is Map) {
       _v2r2 = sp['r2']?.toString() ?? _v2r2;
       _v2r3 = sp['r3']?.toString() ?? _v2r3;
     }
-    _bleDiag = _bleDiag + ' || keys=[' + loginData.keys.join(",") + '] sp=' + (sp is Map ? 'OK' : 'MISSING') + ' tokSegs=' + (token ?? '').split('.').length.toString();
-    _accountId = loginData['id']?.toString() ?? '';
-    _uid = loginData['uid']?.toString() ?? '';
-    _base64Cert = loginData['base64Cert']?.toString() ?? '';
-
-    _signKey = hkdfSha256(
-      Uint8List.fromList(utf8.encode(_signIkmStr!)),
-      Uint8List.fromList(utf8.encode(_signSaltStr!)),
-      Uint8List.fromList(utf8.encode(_signInfoStr!)),
-      32,
-    );
     deviceId = deriveSessionDeviceId(token, deviceId);
     _remoteCertSynced = false;
-    await _loadAccountCertFromBase64(_base64Cert!, _accountId!, _uid!);
+    try { await _loadAccountCertFromBase64(_base64Cert!, _accountId!, _uid!); } catch (_) {}
   }
 
   /// Restaura una sesión guardada sin volver a hacer login completo.
@@ -1315,12 +1314,15 @@ class LeapmotorApiClient {
     return data;
   }
 
+  bool get _isV2 => _v2Token != null && _v2Token!.isNotEmpty;
+  String get _apiVersion => _isV2 ? 'V1.16.4-1' : kAppVersion;
+
   Map<String, String> _signedHeaders({String? vin, Map<String, String>? bodyParams, bool useHmac = true}) {
     final nonce = _nonce();
     final timestamp = _ts();
     final signFields = <String, String>{
       'acceptLanguage': kLanguage, 'channel': kChannel, 'deviceId': deviceId, 'deviceType': kDeviceType,
-      'nonce': nonce, 'source': kSource, 'timestamp': timestamp, 'version': kAppVersion,
+      'nonce': nonce, 'source': kSource, 'timestamp': timestamp, 'version': _apiVersion,
       if (vin != null) 'vin': vin,
       ...?bodyParams,
     };
@@ -1328,8 +1330,9 @@ class LeapmotorApiClient {
     final signInput = sortedKeys.map((k) => signFields[k]!).join('');
     // v233: getAbroadRequestMap(map, false) usa sha256-UPPER (sin HMAC) para
     // endpoints como el find-email; el resto mantiene el HMAC con _signKey.
+    final _sigKey = _isV2 ? _v2Key() : _signKey!;
     final sign = useHmac
-        ? crypto.Hmac(crypto.sha256, _signKey!).convert(utf8.encode(signInput)).toString()
+        ? crypto.Hmac(crypto.sha256, _sigKey).convert(utf8.encode(signInput)).toString()
         : crypto.sha256.convert(utf8.encode(signInput)).toString().toUpperCase();
     return _baseHeaders(nonce, timestamp, sign);
   }
