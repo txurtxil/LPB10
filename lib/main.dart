@@ -87,6 +87,7 @@ const _sessionKey = 'lm_session_v1';
 const _pinKey = 'lm_pin_v1';
 const _vinKey = 'lm_vin_v1';
 const _fallosTokenKey = 'lm_fallos_token_v1';
+const _fallosTokenTsKey = 'lm_fallos_token_ts_v1';
 const _kSoloLectura = 'lm_solo_lectura_v1';
 
 Future<bool> modoSoloLectura() async =>
@@ -1233,6 +1234,7 @@ class _SplashScreenState extends State<SplashScreen> {
       if (!mounted) return;
       if (!await hasClientCert()) { _goToLogin(); return; }
     }
+    for (var intento = 1; intento <= 2; intento++) {
     try {
       final raw = await _storage.read(key: _sessionKey);
       if (raw == null) {
@@ -1247,7 +1249,11 @@ class _SplashScreenState extends State<SplashScreen> {
 
       var vehicles = await client.getVehicleList();
       // v213: autologin con exito -> resetea el contador de fallos de token.
-      try { await _storage.delete(key: _fallosTokenKey); } catch (_) {}
+      // beta.40 (Z212): tambien la marca temporal de la ventana.
+      try {
+        await _storage.delete(key: _fallosTokenKey);
+        await _storage.delete(key: _fallosTokenTsKey);
+      } catch (_) {}
       if (vehicles.isEmpty) {
         // v246: cuenta solo-compartida: vehiculo virtual desde la bandeja
         final invs = await client.getShareInvitations();
@@ -1270,29 +1276,31 @@ class _SplashScreenState extends State<SplashScreen> {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => DashboardScreen(client: client, vehicle: vehicle, pin: pin)),
       );
+      return;
     } catch (e) {
-      // v172: NO borrar la sesion ante cualquier error. Solo se borra si el
-      // servidor confirma que esta muerta (error de token tras reintento);
-      // un corte de red o un 500 en el arranque no invalidan nada y el
-      // proximo arranque debe poder entrar solo.
-      // v173: el fallo se registra en el carlog. Hasta ahora el deslogueo
-      // era silencioso y no dejaba rastro del motivo (reporte 22/09/2026).
-      // v213: el 17 "Token generation error" tambien aparece cuando el
-      // servidor tiene un problema transitorio de generacion de tokens
-      // (madrugada 14->15/10/2026: ~7 h de fallos y la sesion era valida).
-      // Solo se purga la sesion tras 5 fallos consecutivos de token; los
-      // errores de red no cuentan y no tocan el contador.
+      // v172/v173/v213: (ver historia en Z-canon). beta.40 (Z212):
+      // - el contador usa VENTANA TEMPORAL de 60 min: antes persistia para
+      //   siempre y '5 fallos consecutivos' se acumulaban durante dias,
+      //   purgando sesiones VALIDAS.
+      // - si la sesion se CONSERVA, se reintenta una vez a los 4 s antes de
+      //   mostrar login: el 17 transitorio del servidor ya no manda a login
+      //   en el primer fallo ('me logueo cada vez que abro la app').
       var fallosToken = 0;
       if (debeBorrarSesion(e)) {
-        fallosToken = (int.tryParse(
-                    await _storage.read(key: _fallosTokenKey) ?? '') ??
-                0) +
-            1;
+        final ahora = DateTime.now().millisecondsSinceEpoch;
+        final tsAnterior =
+            int.tryParse(await _storage.read(key: _fallosTokenTsKey) ?? '') ?? 0;
+        // Ventana de 60 min: si el ultimo fallo es mas antiguo, racha nueva.
+        fallosToken = (ahora - tsAnterior > 60 * 60 * 1000)
+            ? 1
+            : (int.tryParse(await _storage.read(key: _fallosTokenKey) ?? '') ?? 0) +
+                1;
         await _storage.write(key: _fallosTokenKey, value: fallosToken.toString());
+        await _storage.write(key: _fallosTokenTsKey, value: ahora.toString());
       }
       final borrar = debeBorrarSesionContado(e, fallosToken);
       try {
-        await CarLogBridge.log('AUTOLOGIN FALLO (' +
+        await CarLogBridge.log('AUTOLOGIN FALLO (intento $intento/2) (' +
             e.runtimeType.toString() +
             '): ' +
             e.toString() +
@@ -1304,8 +1312,20 @@ class _SplashScreenState extends State<SplashScreen> {
       if (borrar) {
         await _storage.delete(key: _sessionKey);
         await _storage.delete(key: _fallosTokenKey);
+        await _storage.delete(key: _fallosTokenTsKey);
+        _goToLogin();
+        return;
       }
+      if (intento == 1) {
+        // Sesion conservada: esperar 4 s y reintentar antes de rendir login.
+        await Future.delayed(const Duration(seconds: 4));
+        continue;
+      }
+      // 2 intentos fallidos con sesion conservada: login como ultimo recurso.
+      // La sesion queda guardada; al reabrir la app el autologin reintenta.
       _goToLogin();
+      return;
+    }
     }
   }
 
