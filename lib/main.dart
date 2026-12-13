@@ -1690,7 +1690,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   String _chargeStateLabel(VehicleStatus s, AppLocalizations t) {
-    if (s.isCharging) return t.chargingLabel;
+    if (s.isCharging) {
+      // Issue #37: mostrar tambien la potencia entrante, como la tarjeta
+      // inferior, para que el tile no contradiga al resto de la home.
+      final kw = s.batteryPowerKw;
+      if (kw != null && kw.abs() >= 0.1) {
+        return '${t.chargingLabel} ${kw.abs().toStringAsFixed(1)} kW';
+      }
+      return t.chargingLabel;
+    }
     if (s.isPluggedIn) return t.notChargingLabel;
     return t.disconnectedLabel;
   }

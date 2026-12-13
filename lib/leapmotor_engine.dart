@@ -432,12 +432,29 @@ class VehicleStatus {
   /// enchufado) y potencia de bateria <= -1 kW (negativa = entrando).
   /// Umbral 1 kW: el standby enchufado ronda 0,1-0,5 kW y las cargas AC
   /// empiezan en ~1,4 kW.
+  /// Modo del puerto AC (senal 47): 0 reposo / 1 carga AC / 2 V2L.
+  /// El raw puede traerlo como num o como String segun el payload.
+  int? get modoPuertoAc {
+    final v = raw['acInputSlowCharge'];
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v);
+    return null;
+  }
+
   bool get _cargandoPorPotencia {
     if (!isPluggedIn) return false;
-    final modoAc = raw['acInputSlowCharge'];
-    if (modoAc is num && modoAc.toInt() == 2) return false; // V2L, no carga
+    if (modoPuertoAc == 2) return false; // V2L, no carga
     final kw = batteryPowerKw;
-    return kw != null && kw <= -1.0;
+    if (kw == null) return false;
+    if (kw <= -1.0) return true;
+    // Issue #37 (B10 Reev, beta.39): cargando en AC a 6,3 kW con el tile
+    // en "Sin carga". chargeState venia a 0 y la potencia medida no
+    // cumplia kw <= -1 (signo de batteryCurrent no fiable en ese coche).
+    // Si el puerto AC declara modo carga (47 == 1) y hay >= 1 kW en
+    // valor absoluto, es carga aunque el signo venga al reves. El umbral
+    // descarta el standby enchufado (0,1-0,5 kW) y el 47 == 2 de arriba
+    // sigue descartando V2L.
+    return modoPuertoAc == 1 && kw.abs() >= 1.0;
   }
 
   bool get isCharging =>
