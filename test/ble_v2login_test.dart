@@ -33,6 +33,8 @@ void main() {
   test('bleSyncHelp solo habla de activar con -1 en ambas', () {
     expect(bleSyncHelp(302000002, -1), contains('302000002'));
     expect(bleSyncHelp(302000002, -1), isNot(contains('Ambas rutas')));
+    expect(bleSyncHelp(302000002, -1), isNot(contains('activa la llave')));
+    expect(bleSyncHelp(302000002, -1), contains('dispositivo/sesion'));
     expect(bleSyncHelp(-1, -1), contains('Ambas rutas dan code=-1'));
     expect(bleSyncHelp(302002003, -1), contains('Trae este error'));
   });
@@ -40,5 +42,32 @@ void main() {
     expect(deriveSessionDeviceId('h.eyJ1c2VyX25hbWUiOiAiYSxiLGRldi1saWdhZG8tMTIzLGQifQ.sig', 'fallback'), 'dev-ligado-123');
     expect(deriveSessionDeviceId('sin-puntos', 'fallback'), 'fallback');
     expect(deriveSessionDeviceId(null, 'fallback'), 'fallback');
+  });
+
+  test('envoltorio legacy result/message y variantes de codigo', () {
+    expect(bleEnvelopeCode({'result': 39, 'message': 'x'}), 39);
+    expect(bleEnvelopeCode({'code': '0'}), 0);
+    expect(bleEnvelopeCode({'status': 200}), 200);
+    expect(bleEnvelopeCode({'resultCode': '302000002'}), 302000002);
+    expect(bleEnvelopeCode({'result': {'bluetoothKey': {}}}), isNull);
+    expect(bleEnvelopeMsg({'msg': 'hola'}), 'hola');
+    expect(bleEnvelopeData({'data': {'bluetoothKey': {}}}), isNotNull);
+    expect(bleEnvelopeData({'result': {'bluetoothKey': {}}}), isNotNull);
+    expect(bleEnvelopeData({'bluetoothKey': {}}), isNotNull);
+    expect(bleEnvelopeData({'ecdhPublicKey': 'x'}), isNotNull);
+    expect(bleEnvelopeData({'result': 39}), isNull);
+  });
+  test('bleBodyDiag estructural sin valores sensibles', () {
+    final d = bleBodyDiag(
+        '{"result":39,"message":"SECRETOFAKE","data":{"bluetoothKey":{"passwordCard":"SECRETOFAKE"}}}',
+        'application/json;charset=UTF-8');
+    expect(d, contains('ct=application/json'));
+    expect(d, contains('result:num'));
+    expect(d, contains('message:str(11)'));
+    expect(d, isNot(contains('SECRETOFAKE')));
+    expect(bleBodyDiag('<html>x</html>', 'text/html'), contains('HTML'));
+  });
+  test('bleSyncHelp anota legacy result=39', () {
+    expect(bleSyncHelp(302000002, 39), contains('result=39'));
   });
 }

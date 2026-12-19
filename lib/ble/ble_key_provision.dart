@@ -40,7 +40,18 @@ BleVehicleMetadata parseBleMetadata(Map<String, dynamic> data) {
 
 /// Extrae data.bluetoothKey de la respuesta de syncBluetoothKeys.
 BleCertData parseBleCertificate(Map<String, dynamic> data) {
-  final bk = (data['bluetoothKey'] ?? data['bluetooth_key']) as Map<String, dynamic>?;
+  // Envoltorios: data.bluetoothKey, bluetoothKey en raiz, o el material
+  // directamente en el mapa recibido (LeapControl fromResponse).
+  Map<String, dynamic>? bk;
+  final nodo = data['bluetoothKey'] ?? data['bluetooth_key'];
+  if (nodo is Map) {
+    bk = Map<String, dynamic>.from(nodo);
+  } else if (data.containsKey('ecdhPublicKey') ||
+      data.containsKey('ecdh_public_key')) {
+    bk = data;
+  } else if (data['data'] is Map) {
+    return parseBleCertificate(Map<String, dynamic>.from(data['data'] as Map));
+  }
   if (bk == null) throw ArgumentError('syncBluetoothKeys sin bluetoothKey');
   return BleCertData(
     vin: (bk['vin'] ?? '').toString(),

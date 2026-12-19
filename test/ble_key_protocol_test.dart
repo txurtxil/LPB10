@@ -102,5 +102,10 @@ void main() {
       expect(cert.keyType, 0);
       expect(cert.plainText.split(';').length, 6);
     });
+    test("parseBleCertificate material en raiz y anidado en data", () {
+      final nodo = {"vin":"VINFAKE","keyType":1,"ecdhPublicKey":"AAAA","passwordCard":"x"*80,"plainText":"a;b","signResult":"AAAA"};
+      expect(parseBleCertificate(nodo).keyType, 1);
+      expect(parseBleCertificate({"data":{"bluetoothKey":nodo}}).vin, "VINFAKE");
+    });
   });
 }

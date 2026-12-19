@@ -1155,22 +1155,97 @@ String bleLegacySignStr(Map<String, String> campos) {
 /// 302000002 (dk, msg vacio) no consta en canon ni en codigo abierto:
 /// no es firma (302002002), ni token (302002003/004), que ya pasaron
 /// en commonConfig; es rechazo de negocio del servicio dk para esta
-/// cuenta/dispositivo. Solo con -1 en ambas se sugiere activar la llave.
+/// dispositivo/sesion no registrado (la llave del owner ya esta activa en la oficial, 19-dic).
 String bleSyncHelp(int codeDk, int codeLegacy) {
+  final notaLegacy = codeLegacy == 39
+      ? ' Legacy result=39: firma/sesion vieja rechazada (canon Z201).'
+      : '';
   if (codeDk == 302000002) {
-    return ' | code=302000002 en ruta dk: el servidor rechaza la llave '
-        'digital para esta cuenta/dispositivo (no es firma ni token: '
-        'commonConfig ya paso). Abre la app oficial Leapmotor, activa la '
-        'llave Bluetooth/digital de este coche en este movil, vuelve aqui '
-        'y reintenta Obtener de la nube. Si ya estaba activa, trae este '
-        'error completo.';
+    return ' | code=302000002 en ruta dk: rechazo de negocio para este dispositivo/sesion de LMB10 (no es firma ni token: commonConfig ya paso; y no es falta de activacion si la llave ya esta activa en la app oficial). Probable deviceId no registrado como llave o falta registro dk previo: trae este error completo.' + notaLegacy;
   }
   if (codeDk == -1 && codeLegacy == -1) {
     return ' | Ambas rutas dan code=-1: activa la llave Bluetooth en la '
         'app oficial Leapmotor (Ajustes del coche > llave digital/'
         'Bluetooth) y reintenta.';
   }
-  return ' | Trae este error completo para seguir el diagnostico.';
+  return ' | Trae este error completo para seguir el diagnostico.' + notaLegacy;
+}
+
+/// Codigo de negocio del envoltorio, en cualquiera de sus nombres:
+/// la ruta dk/v2 usa code; la legacy XFX usa result (canon Z201:
+/// result:39 = firma rechazada) y LeapControl acepta code/result/status
+/// numerico o string. Beta.47 solo leia code: la legacy salia code=null
+/// y su result real se perdia. result como Map es data, no codigo.
+int? bleEnvelopeCode(Map<String, dynamic> env) {
+  for (final k in const ['code', 'result', 'status', 'resultCode']) {
+    final v = env[k];
+    if (v == null) continue;
+    if (v is num) return v.toInt();
+    if (v is String) {
+      final n = int.tryParse(v.trim());
+      if (n != null) return n;
+    }
+  }
+  return null;
+}
+
+String bleEnvelopeMsg(Map<String, dynamic> env) {
+  for (final k in const ['message', 'msg', 'errorMessage', 'description']) {
+    final v = env[k];
+    if (v is String && v.isNotEmpty) return v;
+  }
+  return '';
+}
+
+/// Datos utiles del envoltorio: data/result (objeto o JSON-string),
+/// o la raiz si ya trae bluetoothKey/config/material de llave.
+Map<String, dynamic>? bleEnvelopeData(Map<String, dynamic> env) {
+  Map<String, dynamic>? asMap(dynamic v) {
+    if (v is Map) return Map<String, dynamic>.from(v);
+    if (v is String && v.contains('{')) {
+      try {
+        final d = json.decode(v);
+        if (d is Map) return Map<String, dynamic>.from(d);
+      } catch (_) {}
+    }
+    return null;
+  }
+  final data = asMap(env['data']) ?? asMap(env['result']);
+  if (data != null) return data;
+  if (env['bluetoothKey'] is Map ||
+      env.containsKey('ecdhPublicKey') ||
+      env.containsKey('config')) {
+    return env;
+  }
+  return null;
+}
+
+String _bleTipo(dynamic v) {
+  if (v == null) return 'null';
+  if (v is String) return 'str(${v.length})';
+  if (v is num) return 'num';
+  if (v is bool) return 'bool';
+  if (v is List) return 'list(${v.length})';
+  if (v is Map) return 'map(${v.keys.join('/')})';
+  return v.runtimeType.toString();
+}
+
+/// Diagnostico estructural seguro de una respuesta: content-type,
+/// longitud y claves/tipos/longitudes. Nunca valores: el material de
+/// llave, tokens y certificados no salen en pantalla ni en logs.
+String bleBodyDiag(String body, String? contentType) {
+  final ct = (contentType ?? 'sin-ct').split(';').first.trim();
+  String forma;
+  try {
+    final d = json.decode(body);
+    forma = d is Map
+        ? 'claves=' +
+            d.entries.map((e) => '${e.key}:${_bleTipo(e.value)}').join(',')
+        : 'json-${d.runtimeType}';
+  } catch (_) {
+    forma = body.trimLeft().startsWith('<') ? 'HTML' : 'texto';
+  }
+  return bleDiagCorta('ct=$ct len=${body.length} $forma', 200);
 }
 
 class LeapmotorApiClient {
@@ -1698,22 +1773,34 @@ class LeapmotorApiClient {
   Future<Map<String, dynamic>> _bleJson(
       String label, String variante, Future<dynamic> Function() send) async {
     final resp = await send();
+    final body = resp.body as String;
+    final ct = (resp.headers as Map)['content-type']?.toString();
     Map<String, dynamic> env;
     try {
-      env = json.decode(resp.body as String) as Map<String, dynamic>;
+      env = json.decode(body) as Map<String, dynamic>;
     } catch (_) {
       throw LeapmotorApiException(-1,
-          label + ' [' + variante + '] http=' + resp.statusCode.toString() + ' sin JSON');
+          label + ' [' + variante + '] http=' + resp.statusCode.toString() +
+              ' sin JSON ' + bleBodyDiag(body, ct));
     }
-    final code = env['code'];
-    if (resp.statusCode != 200 || code != 0) {
+    // Envoltorios conocidos (LeapControl BleKeyCertificate.fromResponse):
+    // codigo en code/result/status (0 o 200 = OK), success=false = fallo,
+    // datos en data/result/bluetoothKey/raiz. Sin codigo pero con datos
+    // y sin success=false tambien es exito: no perder un material valido.
+    final code = bleEnvelopeCode(env);
+    final data = bleEnvelopeData(env);
+    final ok = resp.statusCode == 200 &&
+        env['success'] != false &&
+        (code == 0 || code == 200 || (code == null && data != null));
+    if (!ok) {
       throw LeapmotorApiException(
-          code is int ? code : -1,
+          code ?? -1,
           label + ' [' + variante + '] http=' + resp.statusCode.toString() +
               ' code=' + code.toString() + ' msg=' +
-              bleDiagCorta((env['message'] ?? env['msg'] ?? '').toString(), 80));
+              bleDiagCorta(bleEnvelopeMsg(env), 80) +
+              ' ' + bleBodyDiag(body, ct));
     }
-    return _dataAsMap(env);
+    return data ?? <String, dynamic>{};
   }
 
   /// Provisionamiento BLE con 2 variantes acotadas y solo ante
