@@ -20,6 +20,11 @@ void main() {
     expect(a, '6B51D431DF5D7F141CBECECCF79EDF3DD861C3B4069F0B11661A3EEFACBBA918');
   });
 
+  test('syncBluetoothKeys EU usa ruta dk/combine en global-master (canon Z35)', () {
+    expect(kBleSyncDkUrl,
+        'https://app-gw-global-master.leapmotor-international.de/app/app-global-service/v3/api/dk/combine/syncBluetoothKeys');
+    expect(kBleSyncLegacyUrl, contains('bluetoothkey/combine/syncBluetoothKeys'));
+  });
   test('deriveSessionDeviceId lee user_name[2] del JWT v2 (mate)', () {
     expect(deriveSessionDeviceId('h.eyJ1c2VyX25hbWUiOiAiYSxiLGRldi1saWdhZG8tMTIzLGQifQ.sig', 'fallback'), 'dev-ligado-123');
     expect(deriveSessionDeviceId('sin-puntos', 'fallback'), 'fallback');

@@ -1132,6 +1132,17 @@ String v2LoginSign(Map<String, String> campos) {
 /// es para recursos autenticados, no para este login.
 const String kV2LoginHost = 'https://app-gw-global-master.leapmotor-international.de';
 
+/// Ruta oficial EU del certificado BLE (canon Z19/Z23/Z35, captura de la
+/// app oficial): host GLOBAL + servicePath /app/app-global-service +
+/// /v3/api/dk/combine/syncBluetoothKeys, body unico {vin}. La ruta
+/// carownerservice/.../bluetoothkey/combine/... es la de las referencias
+/// CN (LeapControl/leapauto, sesion vieja + form legacy): en EU responde
+/// http=200 code=-1 «Error occurred» (prueba owner beta.45).
+const String kBleSyncDkUrl =
+    'https://app-gw-global-master.leapmotor-international.de/app/app-global-service/v3/api/dk/combine/syncBluetoothKeys';
+const String kBleSyncLegacyUrl =
+    'https://appgateway.leapmotor-international.de/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys';
+
 class LeapmotorApiClient {
   final IOClient staticClient;
   IOClient? _accountClient;
@@ -1683,29 +1694,42 @@ class LeapmotorApiClient {
   Future<Map<String, dynamic>> _bleProvision(
       String label, String vin, Map<String, String> params, bool esPost) async {
     await _ensureV2Params();
-    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/' +
-            (esPost
-                ? 'bluetoothkey/combine/syncBluetoothKeys'
-                : 'vehicleinfo/commonConfig'))
-        .replace(queryParameters: esPost ? null : params);
+    final campos = params.keys.join(',');
+    final vin4 = vin.length >= 4 ? vin.substring(vin.length - 4) : vin;
+    if (esPost) {
+      // syncBluetoothKeys: A) ruta oficial EU dk/combine en global-master
+      // (canon Z35, export OK); B) solo si A falla, ruta CN legacy de las
+      // referencias. Maximo 2 variantes, log de cual responde.
+      try {
+        return await _bleJson(label, 'dk-v2 campos=$campos vin4=$vin4',
+            () => _v2AccountClient().post(Uri.parse(kBleSyncDkUrl),
+                headers: _v16Headers(params: params, vin: vin),
+                body: jsonEncode(params)));
+      } on LeapmotorApiException catch (e) {
+        _bleDiag = _bleDiag + ' | sync dk fallo (' + e.message + '), pruebo ruta legacy';
+        try {
+          return await _bleJson(label, 'legacy-v2 campos=$campos vin4=$vin4',
+              () => _v2AccountClient().post(Uri.parse(kBleSyncLegacyUrl),
+                  headers: _v16Headers(params: params, vin: vin),
+                  body: jsonEncode(params)));
+        } on LeapmotorApiException catch (e2) {
+          throw Exception(e.message + ' || ' + e2.message +
+              ' | Si ambas dan code=-1: activa la llave Bluetooth en la app oficial Leapmotor (Ajustes del coche > llave digital/Bluetooth) y reintenta.');
+        }
+      }
+    }
+    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig')
+        .replace(queryParameters: params);
     try {
-      return await _bleJson(label, 'v2', () => esPost
-          ? _v2AccountClient().post(uri,
-              headers: _v16Headers(params: params, vin: vin),
-              body: jsonEncode(params))
-          : _v2AccountClient().get(uri, headers: _v16Headers(params: params, vin: vin)));
+      return await _bleJson(label, 'v2 campos=$campos vin4=$vin4',
+          () => _v2AccountClient().get(uri, headers: _v16Headers(params: params, vin: vin)));
     } on LeapmotorApiException catch (e) {
       if (e.statusCode != 302002003) rethrow;
       _bleDiag = _bleDiag + ' | ' + label + ' v2 TOKEN_VERIFY, pruebo sesion vieja';
       final headers = _signedHeaders(vin: vin, bodyParams: params)..addAll(_authHeaders());
       try {
-        return await _bleJson(label, 'vieja', () => esPost
-            ? _accountClient!.post(uri,
-                headers: headers,
-                body: params.entries
-                    .map((kv) => kv.key + '=' + Uri.encodeComponent(kv.value))
-                    .join('&'))
-            : _accountClient!.get(uri, headers: headers));
+        return await _bleJson(label, 'vieja campos=$campos vin4=$vin4',
+            () => _accountClient!.get(uri, headers: headers));
       } on LeapmotorApiException catch (e2) {
         throw Exception('DIAG[' + _bleDiag + '] :: ' + e.message + ' || ' + e2.message);
       }
