@@ -1,6 +1,8 @@
 // Pantalla de configuracion de la llave BLE Leapmotor (developer-mode)
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../car_bt_bridge.dart';
 import '../leapmotor_engine.dart';
 import 'ble_key_service.dart';
 
@@ -27,6 +29,9 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
   String _cloudError = '';
 
   static const _k = ['ble_mac','ble_vin','ble_pub','ble_card','ble_sign','ble_plain','ble_acc','ble_dev','ble_sm2'];
+  static const _secure = FlutterSecureStorage();
+  // Material de llave solo en almacenamiento seguro, nunca en prefs en claro.
+  static const _secretIdx = [2, 3, 4, 5];
 
   @override
   void initState() {
@@ -37,15 +42,23 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
 
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
+    final secrets = <int, String>{};
+    for (final i in _secretIdx) {
+      secrets[i] = await _secure.read(key: _k[i]) ?? p.getString(_k[i]) ?? '';
+      if ((p.getString(_k[i]) ?? '').isNotEmpty) await p.remove(_k[i]); // migracion: fuera de prefs
+    }
+    svc.onReconnectCredential = (cred) => _secure.write(key: 'ble_reconnect', value: cred);
+    svc.config.reconnectCredential = await _secure.read(key: 'ble_reconnect') ?? '';
+    if (!mounted) return;
     setState(() {
       _mac.text = p.getString(_k[0]) ?? '';
       _vin.text = p.getString(_k[1]) ?? '';
-      _pub.text = p.getString(_k[2]) ?? '';
-      _card.text = p.getString(_k[3]) ?? '';
-      _sign.text = p.getString(_k[4]) ?? '';
-      _plain.text = p.getString(_k[5]) ?? '';
-      _acc.text = p.getString(_k[6]) ?? '';
-      _dev.text = p.getString(_k[7]) ?? '';
+      _pub.text = secrets[2] ?? '';
+      _card.text = secrets[3] ?? '';
+      _sign.text = secrets[4] ?? '';
+      _plain.text = secrets[5] ?? '';
+      _acc.text = p.getString(_k[6]) ?? widget.client?.userId ?? '';
+      _dev.text = p.getString(_k[7]) ?? widget.client?.deviceId ?? '';
       _sm2 = p.getBool(_k[8]) ?? false;
       if (_vin.text.isEmpty && widget.vinDefault != null && widget.vinDefault!.isNotEmpty) {
         _vin.text = widget.vinDefault!;
@@ -71,10 +84,10 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     final p = await SharedPreferences.getInstance();
     await p.setString(_k[0], _mac.text.trim());
     await p.setString(_k[1], _vin.text.trim());
-    await p.setString(_k[2], _pub.text.trim());
-    await p.setString(_k[3], _card.text.trim());
-    await p.setString(_k[4], _sign.text.trim());
-    await p.setString(_k[5], _plain.text.trim());
+    await _secure.write(key: _k[2], value: _pub.text.trim());
+    await _secure.write(key: _k[3], value: _card.text.trim());
+    await _secure.write(key: _k[4], value: _sign.text.trim());
+    await _secure.write(key: _k[5], value: _plain.text.trim());
     await p.setString(_k[6], _acc.text.trim());
     await p.setString(_k[7], _dev.text.trim());
     await p.setBool(_k[8], _sm2);
@@ -123,17 +136,19 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       return;
     }
     final ready0 = await c.bleV2Ready();
-    final creds = await _askCredentials();
-    if (creds == null) {
-      setState(() => _cloudError = 'cancelado ready0=' + ready0.toString());
-      return;
-    }
-    setState(() => _cloudBusy = true);
-    final diag = await c.captureV2SignParam(creds.$1, creds.$2);
-    if (!(await c.bleV2Ready())) {
-      setState(() => _cloudBusy = false);
-      setState(() => _cloudError = 'v2login fallo: ' + diag);
-      return;
+    if (!ready0) {
+      final creds = await _askCredentials();
+      if (creds == null) {
+        setState(() => _cloudError = 'cancelado: sin signParam r2/r3 no hay certificado BLE');
+        return;
+      }
+      setState(() => _cloudBusy = true);
+      final diag = await c.captureV2SignParam(creds.$1, creds.$2);
+      if (!(await c.bleV2Ready())) {
+        setState(() => _cloudBusy = false);
+        setState(() => _cloudError = 'v2login fallo: ' + diag);
+        return;
+      }
     }
     setState(() => _cloudBusy = true);
     try {
@@ -146,6 +161,8 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
         _sign.text = cert.signResult;
         _plain.text = cert.plainText;
         _sm2 = cert.keyType == 1;
+        if (_acc.text.isEmpty) _acc.text = c.userId ?? '';
+        if (_dev.text.isEmpty) _dev.text = c.deviceId;
       });
       _apply();
       await _save();
@@ -202,7 +219,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(spacing: 8, runSpacing: 8, children: [
+            child: AnimatedBuilder(animation: svc, builder: (_, __) => Wrap(spacing: 8, runSpacing: 8, children: [
               FilledButton.tonalIcon(
                 onPressed: _cloudBusy ? null : _fetchFromCloud,
                 icon: _cloudBusy
@@ -210,11 +227,19 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
                     : const Icon(Icons.cloud_download),
                 label: const Text('Obtener de la nube'),
               ),
-              FilledButton.icon(onPressed: svc.startScanAndConnect, icon: const Icon(Icons.bluetooth_searching), label: const Text('Conectar')),
+              FilledButton.icon(onPressed: () async { final ok = await CarBtBridge.ensurePermission(); if (!ok) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Permiso Bluetooth denegado'))); return; } await svc.startScanAndConnect(); }, icon: const Icon(Icons.bluetooth_searching), label: const Text('Conectar')),
               FilledButton.icon(onPressed: svc.state == BleKeyState.ready ? svc.unlock : null, icon: const Icon(Icons.lock_open), label: const Text('Desbloquear')),
               FilledButton.icon(onPressed: svc.state == BleKeyState.ready ? svc.lock : null, icon: const Icon(Icons.lock), label: const Text('Bloquear')),
               OutlinedButton(onPressed: svc.disconnect, child: const Text('Desconectar')),
-            ]),
+            ])),
+          ),
+          const SizedBox(height: 16),
+          AnimatedBuilder(
+            animation: svc,
+            builder: (_, __) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SelectableText(svc.logLines.join('\n'), style: const TextStyle(fontSize: 11)),
+            ),
           ),
           const SizedBox(height: 24),
         ],

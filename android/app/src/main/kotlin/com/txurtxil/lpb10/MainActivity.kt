@@ -93,11 +93,13 @@ class MainActivity : FlutterActivity() {
     /// estaba concedido, responde true sin molestar.
     private fun requestBtConnect(result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < 31) { result.success(true); return }
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
-            PackageManager.PERMISSION_GRANTED) { result.success(true); return }
+        val needed = arrayOf(Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN).filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (needed.isEmpty()) { result.success(true); return }
         pendingBtPermission = result
-        ActivityCompat.requestPermissions(this,
-            arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4242)
+        ActivityCompat.requestPermissions(this, needed.toTypedArray(), 4242)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int,
@@ -105,7 +107,7 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 4242) {
             val ok = grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             pendingBtPermission?.success(ok)
             pendingBtPermission = null
         }

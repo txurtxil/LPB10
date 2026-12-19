@@ -2,8 +2,9 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' as fbp;
+import 'dart:math';
+import '../car_log_bridge.dart';
 import 'ble_key_protocol.dart';
 
 class BleKeyConfig {
@@ -40,9 +41,23 @@ class BleKeyService extends ChangeNotifier {
   static final serviceUuid = fbp.Guid('0000fffe-0000-1000-8000-00805f9b34fb');
   static final charUuid = fbp.Guid('0000fff2-0000-1000-8000-00805f9b34fb');
 
-  void _set(BleKeyState s, String msg) { state = s; status = msg; notifyListeners(); }
+  final List<String> logLines = [];
+  void Function(String credential)? onReconnectCredential;
+  void _log(String msg) {
+    final line = 'BLE $msg';
+    logLines.add(line);
+    if (logLines.length > 80) logLines.removeAt(0);
+    CarLogBridge.log(line);
+  }
+  void _set(BleKeyState s, String msg) { state = s; status = msg; _log(msg); notifyListeners(); }
 
   Future<void> startScanAndConnect() async {
+    if (config.ecdhPublicKey.isEmpty || config.passwordCard.isEmpty || config.signResult.isEmpty || config.plainText.isEmpty) {
+      _set(BleKeyState.idle, 'Falta certificado: pulsa Obtener de la nube primero'); return;
+    }
+    if (config.accountId.isEmpty || config.deviceId.isEmpty) {
+      _set(BleKeyState.idle, 'Faltan accountId/deviceId del certificado'); return;
+    }
     if (fbp.FlutterBluePlus.isSupported == false) { _set(BleKeyState.idle, 'BLE no soportado'); return; }
     if (await fbp.FlutterBluePlus.adapterState.first != fbp.BluetoothAdapterState.on) {
       await fbp.FlutterBluePlus.turnOn();
@@ -56,6 +71,9 @@ class BleKeyService extends ChangeNotifier {
             ? id == wanted
             : r.advertisementData.serviceUuids.contains(serviceUuid);
         if (match) {
+          final minor = BleKeyProtocol.advertisedProtocolMinor(r.advertisementData.serviceUuids.map((g) => g.str));
+          if (minor != null) { config.protocolMinor = minor; _log('minor anunciado=$minor'); }
+          _log('coche visto rssi=${r.rssi} minor=${config.protocolMinor}');
           await _scanSub?.cancel();
           await fbp.FlutterBluePlus.stopScan();
           await _connect(r.device);
@@ -64,6 +82,9 @@ class BleKeyService extends ChangeNotifier {
       }
     });
     await fbp.FlutterBluePlus.startScan(timeout: const Duration(seconds: 20));
+    if (state == BleKeyState.scanning) {
+      _set(BleKeyState.idle, 'No se vio el coche en 20 s (MAC ${config.mac.isEmpty ? "sin fijar" : config.mac})');
+    }
   }
 
   Future<void> _connect(fbp.BluetoothDevice d) async {
@@ -96,11 +117,13 @@ class BleKeyService extends ChangeNotifier {
     try {
       certificate = BleKeyCertificate(vin: config.vin, keyType: config.keyType, ecdhPublicKey: config.ecdhPublicKey, passwordCard: config.passwordCard, plainText: config.plainText);
       final shared = proto.agree(certificate!);
-      final sid = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final sid = Random.secure().nextInt(0x7fffffff);
       session = proto.createSession(certificate!, config.vin, sid, shared);
       _activeChar = ch;
       final frame = _buildAuthFrame(session!, certificate!, config);
+      _log('auth frame ${frame.length}B minor=${config.protocolMinor} keyType=${config.keyType}');
       for (final c in proto.chunk(frame, 160)) { await ch.write(c.toList(), withoutResponse: false); }
+      _set(BleKeyState.authenticating, 'Auth enviada, esperando respuesta del coche...');
     } catch (ex) {
       _set(BleKeyState.idle, 'Error autenticacion: $ex');
     }
@@ -110,9 +133,7 @@ class BleKeyService extends ChangeNotifier {
 
   Uint8List _buildAuthFrame(BleKeySession s, BleKeyCertificate cert, BleKeyConfig cfg) {
     final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final fields = cert.plainText.isNotEmpty ? cert.plainText : '${cfg.accountId};${cfg.deviceId}';
-    final settings = 'v${cfg.protocolMinor};1'; // profile basico; ajustar con BlePassiveConfiguration en iteracion
-    final text = utf8.encode('$epoch;$fields;$settings');
+    final text = utf8.encode(BleKeyProtocol.buildAuthText(epoch: epoch, plainText: cert.plainText, accountId: cfg.accountId, deviceId: cfg.deviceId, protocolMinor: cfg.protocolMinor));
     final sig = base64Decode(cfg.signResult);
     final plain = Uint8List(4 + text.length + sig.length)
       ..buffer.asByteData().setInt32(0, text.length, Endian.little);
@@ -132,10 +153,11 @@ class BleKeyService extends ChangeNotifier {
     return frame;
   }
 
-  Uint8List _crypt(BleKeySession s, Uint8List data) => proto.aesForSession(s, data, true);
+  Uint8List _crypt(BleKeySession s, Uint8List data, [bool encrypt = true]) => proto.aesForSession(s, data, encrypt);
 
   void _onData(List<int> data) {
     _rx.addAll(data);
+    while (_rx.isNotEmpty && _rx[0] != 0xAA) { _rx.removeAt(0); }
     while (_rx.length >= 2 && _rx[0] == 0xAA) {
       final type = _rx[1];
       final headerSize = type == BleFrame.typeEvent ? 10 : (type == BleFrame.typeEncrypted ? 6 : 4);
@@ -147,19 +169,22 @@ class BleKeyService extends ChangeNotifier {
       if (_rx.length < lenOffset + lenSize + len) return;
       final frame = Uint8List.fromList(_rx.sublist(0, lenOffset + lenSize + len));
       _rx.removeRange(0, frame.length);
+      _log('frame tipo=0x${type.toRadixString(16)} len=$len');
       _handleFrame(type, frame.sublist(lenOffset + lenSize));
     }
   }
 
   void _handleFrame(int type, Uint8List payload) {
     if (type == BleFrame.typeEncrypted && session != null) {
-      final plain = _crypt(session!, base64Decode(utf8.decode(payload)));
+      final plain = _crypt(session!, base64Decode(utf8.decode(payload).trim()), false);
       final text = utf8.decode(plain, allowMalformed: true);
       final parts = text.split(';');
       if (parts.isNotEmpty && parts[0] == '0') {
         _set(BleKeyState.ready, 'Autenticada');
       } else if (parts.isNotEmpty && parts[0] == '1' && parts.length > 1) {
         config.reconnectCredential = parts[1];
+        _log('credencial reconexion recibida (${parts[1].length} chars)');
+        onReconnectCredential?.call(parts[1]);
       } else if (parts.isNotEmpty && parts[0] == '2') {
         status = 'Comando ${parts.length > 1 ? parts[1] : "?"} -> ${parts.length > 2 ? parts[2] : "?"}';
         notifyListeners();

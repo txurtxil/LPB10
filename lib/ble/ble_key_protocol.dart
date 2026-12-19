@@ -1,5 +1,6 @@
 // Llave BLE Leapmotor - nucleo de protocolo (extraido de stephenwang1011/leapauto)
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as c;
 import 'package:pointycastle/export.dart' as pc;
@@ -35,7 +36,8 @@ class BleCommand { static const int unlock = 1; static const int lock = 2; }
 
 class BleKeyProtocol {
   final _sm3 = pc.SM3Digest();
-  final _rand = pc.FortunaRandom()..seed(pc.KeyParameter(Uint8List.fromList(List.generate(32, (i) => i * 7 + 3))));
+  final _rand = pc.FortunaRandom()
+    ..seed(pc.KeyParameter(Uint8List.fromList(List.generate(32, (_) => Random.secure().nextInt(256)))));
 
   Uint8List _sessionHash(int keyType, Uint8List data) =>
       keyType == 1 ? _sm3.process(data) : Uint8List.fromList(c.sha256.convert(data).bytes);
@@ -50,12 +52,12 @@ class BleKeyProtocol {
     final domain = pc.ECDomainParameters(curveName);
     final carPub = decodePublicKey(cert.ecdhPublicKey, domain);
     final kp = _generateKeyPair(domain);
-    final agreement = pc.ECDHBasicAgreement()..init(kp.privateKey as pc.ECPrivateKey);
+    final agreement = pc.ECDHBasicAgreement()..init(kp.privateKey);
     final secret = agreement.calculateAgreement(carPub);
     var bytes = secret.toUnsignedBigIntBytes();
     if (bytes.length > 32) bytes = bytes.sublist(bytes.length - 32);
     while (bytes.length < 32) bytes = Uint8List.fromList([0] + bytes.toList());
-    _ownPublicKey = encodePublicKey(kp.publicKey as pc.ECPublicKey);
+    _ownPublicKey = encodePublicKey(kp.publicKey);
     return bytes;
   }
 
@@ -129,11 +131,91 @@ class BleKeyProtocol {
   Uint8List _aes(BleKeySession s, Uint8List data, bool encrypt) {
     final pad = pc.PKCS7Padding();
     final input = encrypt ? _pad(data, 16, pad) : data;
+    if (s.keyType == 1) return _sm4Cbc(s, data, encrypt);
     final cbc = pc.CBCBlockCipher(pc.AESEngine());
     cbc.init(encrypt, pc.ParametersWithIV(pc.KeyParameter(s.key), s.iv));
     final out = Uint8List(input.length);
     var off = 0;
     while (off < input.length) { off += cbc.processBlock(input, off, out, off); }
+    if (!encrypt) return out.sublist(0, out.length - pad.padCount(out));
+    return out;
+  }
+
+
+  // SM4 estandar (GB/T 32907) para certificados keyType=1; pointycastle
+  // de esta version no trae SM4Engine. CBC + PKCS7 como el resto.
+  static const _sm4Sbox = [
+    0xD6,0x90,0xE9,0xFE,0xCC,0xE1,0x3D,0xB7,0x16,0xB6,0x14,0xC2,0x28,0xFB,0x2C,0x05,
+    0x2B,0x67,0x9A,0x76,0x2A,0xBE,0x04,0xC3,0xAA,0x44,0x13,0x26,0x49,0x86,0x06,0x99,
+    0x9C,0x42,0x50,0xF4,0x91,0xEF,0x98,0x7A,0x33,0x54,0x0B,0x43,0xED,0xCF,0xAC,0x62,
+    0xE4,0xB3,0x1C,0xA9,0xC9,0x08,0xE8,0x95,0x80,0xDF,0x94,0xFA,0x75,0x8F,0x3F,0xA6,
+    0x47,0x07,0xA7,0xFC,0xF3,0x73,0x17,0xBA,0x83,0x59,0x3C,0x19,0xE6,0x85,0x4F,0xA8,
+    0x68,0x6B,0x81,0xB2,0x71,0x64,0xDA,0x8B,0xF8,0xEB,0x0F,0x4B,0x70,0x56,0x9D,0x35,
+    0x1E,0x24,0x0E,0x5E,0x63,0x58,0xD1,0xA2,0x25,0x22,0x7C,0x3B,0x01,0x21,0x78,0x87,
+    0xD4,0x00,0x46,0x57,0x9F,0xD3,0x27,0x52,0x4C,0x36,0x02,0xE7,0xA0,0xC4,0xC8,0x9E,
+    0xEA,0xBF,0x8A,0xD2,0x40,0xC7,0x38,0xB5,0xA3,0xF7,0xF2,0xCE,0xF9,0x61,0x15,0xA1,
+    0xE0,0xAE,0x5D,0xA4,0x9B,0x34,0x1A,0x55,0xAD,0x93,0x32,0x30,0xF5,0x8C,0xB1,0xE3,
+    0x1D,0xF6,0xE2,0x2E,0x82,0x66,0xCA,0x60,0xC0,0x29,0x23,0xAB,0x0D,0x53,0x4E,0x6F,
+    0xD5,0xDB,0x37,0x45,0xDE,0xFD,0x8E,0x2F,0x03,0xFF,0x6A,0x72,0x6D,0x6C,0x5B,0x51,
+    0x8D,0x1B,0xAF,0x92,0xBB,0xDD,0xBC,0x7F,0x11,0xD9,0x5C,0x41,0x1F,0x10,0x5A,0xD8,
+    0x0A,0xC1,0x31,0x88,0xA5,0xCD,0x7B,0xBD,0x2D,0x74,0xD0,0x12,0xB8,0xE5,0xB4,0xB0,
+    0x89,0x69,0x97,0x4A,0x0C,0x96,0x77,0x7E,0x65,0xB9,0xF1,0x09,0xC5,0x6E,0xC6,0x84,
+    0x18,0xF0,0x7D,0xEC,0x3A,0xDC,0x4D,0x20,0x79,0xEE,0x5F,0x3E,0xD7,0xCB,0x39,0x48,
+  ];
+  static int _rotl(int v, int b) => ((v << b) | (v >> (32 - b))) & 0xFFFFFFFF;
+  static int _sm4Tau(int v) =>
+      (_sm4Sbox[(v >> 24) & 0xFF] << 24) | (_sm4Sbox[(v >> 16) & 0xFF] << 16) |
+      (_sm4Sbox[(v >> 8) & 0xFF] << 8) | _sm4Sbox[v & 0xFF];
+  static int _u32(Uint8List b, int o) => (b[o] << 24) | (b[o+1] << 16) | (b[o+2] << 8) | b[o+3];
+  static List<int> _sm4RoundKeys(Uint8List key) {
+    const fk = [0xA3B1BAC6, 0x56AA3350, 0x677D9197, 0xB27022DC];
+    final k = List<int>.generate(36, (i) => i < 4 ? _u32(key, i * 4) ^ fk[i] : 0);
+    final rk = <int>[];
+    for (var i = 0; i < 32; i++) {
+      // CK bytes: (4i+j)*7 mod 256
+      final ckReal = (((4*i)*7 & 0xFF) << 24) | (((4*i+1)*7 & 0xFF) << 16) |
+          (((4*i+2)*7 & 0xFF) << 8) | ((4*i+3)*7 & 0xFF);
+      final t = _sm4Tau(k[i+1] ^ k[i+2] ^ k[i+3] ^ ckReal);
+      k[i+4] = k[i] ^ t ^ _rotl(t, 13) ^ _rotl(t, 23);
+      rk.add(k[i+4]);
+    }
+    return rk;
+  }
+  static Uint8List _sm4Block(Uint8List block, List<int> rk, bool encrypt) {
+    var x = List<int>.generate(4, (i) => _u32(block, i * 4));
+    for (var i = 0; i < 32; i++) {
+      final key = rk[encrypt ? i : 31 - i];
+      final t = _sm4Tau(x[1] ^ x[2] ^ x[3] ^ key);
+      final nx = x[0] ^ t ^ _rotl(t, 2) ^ _rotl(t, 10) ^ _rotl(t, 18) ^ _rotl(t, 24);
+      x = [x[1], x[2], x[3], nx & 0xFFFFFFFF];
+    }
+    final out = Uint8List(16);
+    for (var i = 0; i < 4; i++) {
+      final v = x[3 - i];
+      out[i*4] = (v >> 24) & 0xFF; out[i*4+1] = (v >> 16) & 0xFF;
+      out[i*4+2] = (v >> 8) & 0xFF; out[i*4+3] = v & 0xFF;
+    }
+    return out;
+  }
+  Uint8List _sm4Cbc(BleKeySession s, Uint8List data, bool encrypt) {
+    final pad = pc.PKCS7Padding();
+    final input = encrypt ? _pad(data, 16, pad) : data;
+    final rk = _sm4RoundKeys(s.key);
+    final out = Uint8List(input.length);
+    var prev = Uint8List.fromList(s.iv);
+    for (var off = 0; off < input.length; off += 16) {
+      final block = Uint8List.sublistView(input, off, off + 16);
+      if (encrypt) {
+        final xored = Uint8List.fromList(List.generate(16, (i) => block[i] ^ prev[i]));
+        final enc = _sm4Block(xored, rk, true);
+        out.setRange(off, off + 16, enc);
+        prev = enc;
+      } else {
+        final dec = _sm4Block(Uint8List.fromList(block), rk, false);
+        out.setRange(off, off + 16, List.generate(16, (i) => dec[i] ^ prev[i]));
+        prev = Uint8List.fromList(block);
+      }
+    }
     if (!encrypt) return out.sublist(0, out.length - pad.padCount(out));
     return out;
   }
@@ -144,6 +226,28 @@ class BleKeyProtocol {
     out.setRange(0, data.length, data);
     final n = p.addPadding(out, data.length);
     return out.sublist(0, data.length + n);
+  }
+
+  /// Minor anunciado en el UUID de servicio 000001XX-... (LeapControl).
+  static int? advertisedProtocolMinor(Iterable<String> uuids) {
+    final re = RegExp(r'^000001([0-9a-f]{2})-0000-1000-8000-00805f9b34fb$');
+    for (final u in uuids) {
+      final m = re.firstMatch(u.toLowerCase());
+      if (m != null) return int.parse(m.group(1)!, radix: 16);
+    }
+    return null;
+  }
+
+  /// Texto de autenticacion segun LeapControl (perfil legacy):
+  /// epoch;plainText con [1]=accountId y [2]=deviceId;calibracion;flags;
+  /// Calibracion por defecto 56;2.00;08;16 y flags manuales segun minor.
+  static String buildAuthText({required int epoch, required String plainText, required String accountId, required String deviceId, required int protocolMinor}) {
+    final fields = plainText.split(';').toList();
+    if (fields.length < 6) throw ArgumentError('plainText incompleto: se esperan >=6 campos, hay ${fields.length}');
+    fields[1] = accountId;
+    fields[2] = deviceId;
+    final flags = protocolMinor < 9 ? '0;0' : '1;0;0;0';
+    return '$epoch;${fields.join(';')};56;2.00;08;16;$flags;';
   }
 
   Map<String, int> parseEvent(Uint8List frame) {
