@@ -182,4 +182,24 @@ void main() {
         'https://appcenter-eu.leapmotor-international.de')), isFalse);
     expect(bleAppCenterEsGateway(null), isFalse);
   });
+  test('beta.53 deviceId formato oficial android_ (canon Z23/Z35)', () {
+    expect(bleDeviceIdOficial('a' * 32), 'android_' + 'a' * 32);
+    expect(bleDeviceIdOficial('android_' + 'b' * 32), 'android_' + 'b' * 32);
+    expect(bleDeviceIdOficial('corto'), 'corto');
+    expect(bleDeviceIdFormato('android_' + 'a' * 32), 'android_');
+    expect(bleDeviceIdFormato('a' * 32), 'hex32');
+    expect(bleDeviceIdFormato('x'), 'otro');
+  });
+  test('beta.53 JWT traza: solo nombres de claims, printable ok', () {
+    String seg(Map<String, dynamic> m) =>
+        base64Url.encode(utf8.encode(json.encode(m))).replaceAll('=', '');
+    final jwt = seg({'alg': 'HS256', 'typ': 'JWT'}) + '.' +
+        seg({'traceId': 'SECRETOFAKE', 'code': -1}) + '.firmafake';
+    final d = bleDataStringDiag(jwt);
+    expect(d, contains('jwtSegs=3'));
+    expect(d, contains('jwtClaims=alg/typ/traceId/code'));
+    expect(d, contains('printable=100%'));
+    expect(d, isNot(contains('SECRETOFAKE')));
+    expect(bleJwtClaimNames('no-es-jwt'), '');
+  });
 }

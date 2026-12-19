@@ -1332,7 +1332,10 @@ String bleDataStringDiag(String s) {
       RegExp(r'^[A-Za-z0-9+/=_-]+$').hasMatch(t) &&
       t.length % 4 != 1;
   var declen = -1;
-  var imprimible = -1;
+  // printable sobre el propio string si no decodifica (beta.52: -1%).
+  var imprimible = t.isEmpty
+      ? 0
+      : (100 * t.codeUnits.where((c) => c == 10 || c == 13 || (c >= 32 && c < 127)).length / t.length).round();
   if (esB64) {
     try {
       var b = t.replaceAll('-', '+').replaceAll('_', '/');
@@ -1355,8 +1358,42 @@ String bleDataStringDiag(String s) {
       '${mapa != null ? ' claves=${mapa.keys.join('/')}' : ''}'
       ' b64=${esB64 ? 'si' : 'no'} declen=$declen printable=$imprimible%'
       ' hex=${RegExp(r'^[0-9a-fA-F]+$').hasMatch(t) ? 'si' : 'no'}'
-      ' jwtSegs=${t.split('.').length}'
+      ' jwtSegs=${t.split('.').length}' + bleJwtClaimNames(t) +
       ' kw=${kw.isEmpty ? 'ninguna' : kw.join('/')}';
+}
+
+/// Formato deviceId de la app oficial EU (canon Z23/Z35:
+/// PhoneUtils.getPhoneID() = android_<32 hex>). La captura code:0
+/// de syncBluetoothKeys fue con ese formato y sesion oficial completa;
+/// LMB10 mandaba hex32 pelado derivado de la sesion vieja. En CN
+/// LeapControl usa UUID hex sin prefijo, pero la ruta dk es EU.
+String bleDeviceIdOficial(String id) {
+  final t = id.trim();
+  if (t.startsWith('android_')) return t;
+  if (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(t)) return 'android_' + t;
+  return t;
+}
+
+/// Solo el formato/origen, nunca el valor, para el diagnostico.
+String bleDeviceIdFormato(String id) =>
+    id.startsWith('android_') ? 'android_' : (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(id.trim()) ? 'hex32' : 'otro');
+
+/// Nombres de claims de un JWT (header+payload), sin valores:
+/// el data de legacy-gateway es un JWT de traza de 446 chars
+/// (beta.52) y sus claim names dicen que es sin exponerlo.
+String bleJwtClaimNames(String t) {
+  final seg = t.trim().split('.');
+  if (seg.length != 3) return '';
+  final names = <String>[];
+  for (final i in [0, 1]) {
+    try {
+      var b = seg[i].replaceAll('-', '+').replaceAll('_', '/');
+      b += '=' * ((4 - b.length % 4) % 4);
+      final d = json.decode(utf8.decode(base64.decode(b)));
+      if (d is Map) names.addAll(d.keys.map((k) => k.toString()));
+    } catch (_) {}
+  }
+  return names.isEmpty ? '' : ' jwtClaims=' + names.join('/');
 }
 
 /// appCenter == gateway publico (prueba owner beta.51: getCarRoute
@@ -1753,7 +1790,10 @@ class LeapmotorApiClient {
       'deviceType': 'android',
       'nonce': (10000 + DateTime.now().microsecondsSinceEpoch % 40000).toString() + '.0',
       'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
-      'deviceId': deviceId,
+      // Beta.53: formato oficial android_<hex> (canon Z23/Z35), no el
+      // hex32 pelado de la sesion vieja: la dk solo dio code:0 con
+      // sesion oficial completa y ese phoneID.
+      'deviceId': bleDeviceIdOficial(deviceId),
     };
     final body = {'identifier': email, 'identifierType': '2', 'security': password};
     final headers = <String, String>{
@@ -1916,8 +1956,13 @@ class LeapmotorApiClient {
     final ok = _v2r2 != null && _v2r2!.isNotEmpty && _v2r3 != null && _v2r3!.isNotEmpty &&
         (_v2AccessToken?.isNotEmpty ?? false) && (_v2AccountId?.isNotEmpty ?? false) &&
         (_v2Base64Cert?.isNotEmpty ?? false);
-    _bleDiag = 'ready=' + ok.toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString() + ' v2tok=' + ((_v2AccessToken?.isNotEmpty ?? false)).toString() + ' acct=' + ((_v2AccountId?.isNotEmpty ?? false)).toString() + ' cert=' + ((_v2Base64Cert?.isNotEmpty ?? false)).toString();
-    return ok;
+    // Beta.53: un token v2 ligado a deviceId hex32 pelado no sirve
+    // para la dk (302000002 en beta.46-52); ready=false fuerza el
+    // relogin con formato android_ en la pantalla BLE.
+    final devJwt = deriveSessionDeviceId(_v2AccessToken, '');
+    final devOk = devJwt.startsWith('android_');
+    _bleDiag = 'ready=' + (ok && devOk).toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString() + ' v2tok=' + ((_v2AccessToken?.isNotEmpty ?? false)).toString() + ' acct=' + ((_v2AccountId?.isNotEmpty ?? false)).toString() + ' cert=' + ((_v2Base64Cert?.isNotEmpty ?? false)).toString() + ' devJwtFmt=' + (devJwt.isEmpty ? 'sin' : bleDeviceIdFormato(devJwt)) + ' devSesionFmt=' + bleDeviceIdFormato(deviceId);
+    return ok && devOk;
   }
 
   Future<bool> bleV2TokenCaducado() async {
@@ -2105,7 +2150,8 @@ class LeapmotorApiClient {
     final client = gateway ? _v2AccountClient() : _bleAppCenterClient();
     return _bleJson(
         label,
-        variante + ' campos=timespan,nonce,deviceID,vin,signStr vin4=' + vin4,
+        variante + ' campos=timespan,nonce,deviceID,vin,signStr vin4=' + vin4 +
+            ' dev=sesion-vieja/' + bleDeviceIdFormato(deviceId) + ' appVer=V1.16.4-1',
         () => client.post(Uri.parse(url), headers: headers, body: form));
   }
 
@@ -2117,7 +2163,10 @@ class LeapmotorApiClient {
   Future<Map<String, dynamic>> _bleSyncDk(String vin) async {
     await _ensureV2Params();
     final vin4 = vin.length >= 4 ? vin.substring(vin.length - 4) : vin;
-    return _bleJson('syncBluetoothKeys', 'dk-v2 campos=vin vin4=$vin4',
+    return _bleJson('syncBluetoothKeys',
+        'dk-v2 campos=vin vin4=$vin4 dev=jwt-v2/' +
+            bleDeviceIdFormato(deriveSessionDeviceId(_v2AccessToken, deviceId)) +
+            ' appVer=V1.16.4-1',
         () => _v2AccountClient().post(Uri.parse(kBleSyncDkUrl),
             headers: _v16Headers(params: {'vin': vin}, vin: vin),
             body: jsonEncode({'vin': vin})));
