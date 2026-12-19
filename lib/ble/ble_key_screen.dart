@@ -146,7 +146,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       final diag = await c.captureV2SignParam(creds.$1, creds.$2);
       if (!(await c.bleV2Ready())) {
         setState(() => _cloudBusy = false);
-        setState(() => _cloudError = 'v2login fallo: ' + diag);
+        setState(() => _cloudError = 'v2login fallo: ' + diag + '\nRevisa email/contrasena de Leapmotor y conexion; si el codigo es 112 o 302010102, trae este texto completo.');
         return;
       }
     }
