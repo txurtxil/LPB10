@@ -1131,6 +1131,18 @@ String v2LoginSign(Map<String, String> campos) {
 /// El .com rechaza cuentas internacionales (302010102) y appgateway.de
 /// es para recursos autenticados, no para este login.
 const String kV2LoginHost = 'https://app-gw-global-master.leapmotor-international.de';
+/// Beta.54: v2login SOLO al host internacional .de. El fallback al
+/// .com (beta.44-53) rechazaba la cuenta EU con 302010102 y, como
+/// solo se guardaba el ultimo error, ocultaba el fallo real del .de.
+const List<String> kV2LoginHosts = [kV2LoginHost];
+
+/// 302010102 = cuenta no existe EN ESA REGION/host, no credenciales
+/// malas: en beta.53 salio del .com tras fallar el .de en silencio.
+String bleV2LoginHelp(Object? code) => code.toString() == '302010102'
+    ? ' | code=302010102: host/region equivocados para esta cuenta '
+        '(no es fallo de credenciales); el v2login EU va a '
+        'app-gw-global-master.leapmotor-international.de'
+    : '';
 
 /// Ruta oficial EU del certificado BLE (canon Z19/Z23/Z35, captura de la
 /// app oficial): host GLOBAL + servicePath /app/app-global-service +
@@ -1806,8 +1818,8 @@ class LeapmotorApiClient {
       'x-api-signature-version': '2.0',
       'X-P12_ENC_ALG': '1',
     };
-    var lastErr = 'sin intento';
-    for (final host in [kV2LoginHost, 'https://app-gw-global-master.leapmotor.com']) {
+    final intentos = <String>[];
+    for (final host in kV2LoginHosts) {
       try {
         final resp = await staticClient.post(
           Uri.parse(host + '/base/base-user/account/v1/login'),
@@ -1839,13 +1851,16 @@ class LeapmotorApiClient {
         }
         final code = env is Map ? env['code'] : null;
         final msg = env is Map ? (env['message'] ?? env['msg'] ?? '') : '';
-        lastErr = host + ' http=' + resp.statusCode.toString() +
-            ' code=' + code.toString() + ' msg=' + bleDiagCorta(msg.toString(), 100);
+        intentos.add(host + ' http=' + resp.statusCode.toString() +
+            ' code=' + code.toString() + ' msg=' + bleDiagCorta(msg.toString(), 100) +
+            bleV2LoginHelp(code));
       } catch (e) {
-        lastErr = host + ' EXC ' + e.runtimeType.toString() + ': ' + bleDiagCorta(e.toString(), 140);
+        intentos.add(host + ' EXC ' + e.runtimeType.toString() + ': ' + bleDiagCorta(e.toString(), 140));
       }
     }
-    _bleDiag = _bleDiag + ' | v2login FAIL ' + lastErr;
+    // Beta.54: todos los intentos en el diag, no solo el ultimo.
+    _bleDiag = _bleDiag + ' | v2login FAIL intentos=' + intentos.length.toString() +
+        ' [' + intentos.join(' || ') + ']';
   }
 
   static const _secureV2 = FlutterSecureStorage();

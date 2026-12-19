@@ -190,6 +190,14 @@ void main() {
     expect(bleDeviceIdFormato('a' * 32), 'hex32');
     expect(bleDeviceIdFormato('x'), 'otro');
   });
+  test('beta.54 v2login solo host .de, sin fallback .com', () {
+    expect(kV2LoginHosts, [kV2LoginHost]);
+    expect(kV2LoginHosts.join(' '), isNot(contains('leapmotor.com')));
+    expect(bleV2LoginHelp(302010102), contains('host/region'));
+    expect(bleV2LoginHelp('302010102'), contains('no es fallo de credenciales'));
+    expect(bleV2LoginHelp(0), '');
+    expect(bleV2LoginHelp(null), '');
+  });
   test('beta.53 JWT traza: solo nombres de claims, printable ok', () {
     String seg(Map<String, dynamic> m) =>
         base64Url.encode(utf8.encode(json.encode(m))).replaceAll('=', '');

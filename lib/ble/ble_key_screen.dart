@@ -26,6 +26,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
   final _acc = TextEditingController();
   final _dev = TextEditingController();
   bool _sm2 = false;
+  bool _showSecrets = false; // beta.54: ocultos por defecto (capturas)
   bool _cloudBusy = false;
   String _cloudError = '';
 
@@ -94,15 +95,19 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     await p.setBool(_k[8], _sm2);
   }
 
-  Widget _f(TextEditingController c, String label, {int maxLines = 1}) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-    child: TextField(
-      controller: c,
-      maxLines: maxLines,
+  Widget _f(TextEditingController c, String label,
+          {int maxLines = 1, bool sensible = false}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: TextField(
+          controller: c,
+          // obscureText exige maxLines=1; al mostrar se respeta el pedido.
+          maxLines: (sensible && !_showSecrets) ? 1 : maxLines,
+          obscureText: sensible && !_showSecrets,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-      onChanged: (_) { _apply(); _save(); },
-    ),
-  );
+          onChanged: (_) { _apply(); _save(); },
+        ),
+      );
 
   Future<(String, String)?> _askCredentials() async {
     final em = TextEditingController();
@@ -236,12 +241,17 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
             value: _sm2,
             onChanged: (v) { setState(() => _sm2 = v); _apply(); _save(); },
           ),
-          _f(_pub, 'ecdhPublicKey (base64, del certificado)'),
-          _f(_card, 'passwordCard (>=80 chars)', maxLines: 2),
-          _f(_sign, 'signResult (base64)'),
-          _f(_plain, 'plainText (campos ; del cert)'),
-          _f(_acc, 'accountId'),
-          _f(_dev, 'deviceId'),
+          _f(_pub, 'ecdhPublicKey (base64, del certificado)', sensible: true),
+          _f(_card, 'passwordCard (>=80 chars)', maxLines: 2, sensible: true),
+          _f(_sign, 'signResult (base64)', sensible: true),
+          _f(_plain, 'plainText (campos ; del cert)', sensible: true),
+          _f(_acc, 'accountId', sensible: true),
+          _f(_dev, 'deviceId', sensible: true),
+          SwitchListTile(
+            title: const Text('Mostrar identificadores/material (depuracion)'),
+            value: _showSecrets,
+            onChanged: (v) => setState(() => _showSecrets = v),
+          ),
           const SizedBox(height: 12),
           AnimatedBuilder(
             animation: svc,
