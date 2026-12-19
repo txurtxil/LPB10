@@ -109,7 +109,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Faltan r2/r3 (signParam)'),
+        title: const Text('Captura sesion v2 (signParam + cert)'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: em, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email Leapmotor')),
           TextField(controller: pw, obscureText: true, decoration: const InputDecoration(labelText: 'Contrasena')),

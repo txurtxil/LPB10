@@ -19,4 +19,10 @@ void main() {
     // sha256("12") conocido
     expect(a, '6B51D431DF5D7F141CBECECCF79EDF3DD861C3B4069F0B11661A3EEFACBBA918');
   });
+
+  test('deriveSessionDeviceId lee user_name[2] del JWT v2 (mate)', () {
+    expect(deriveSessionDeviceId('h.eyJ1c2VyX25hbWUiOiAiYSxiLGRldi1saWdhZG8tMTIzLGQifQ.sig', 'fallback'), 'dev-ligado-123');
+    expect(deriveSessionDeviceId('sin-puntos', 'fallback'), 'fallback');
+    expect(deriveSessionDeviceId(null, 'fallback'), 'fallback');
+  });
 }

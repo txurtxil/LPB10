@@ -1160,7 +1160,8 @@ class LeapmotorApiClient {
   List<Vehicle> _vehicles = [];
 
   // Guardados tras login/restore para poder exportar la sesión
-  String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3, _v2AccessToken, _v2Uid;
+  String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3, _v2AccessToken, _v2Uid, _v2AccountId, _v2Base64Cert;
+  IOClient? _v2Client;
   String _bleDiag = '';
 
   LeapmotorApiClient(this.staticClient);
@@ -1494,6 +1495,11 @@ class LeapmotorApiClient {
           _v2r3 = sp['r3']?.toString() ?? _v2r3;
           _v2AccessToken = data['accessToken']?.toString() ?? _v2AccessToken;
           _v2Uid = data['uid']?.toString() ?? _v2Uid;
+          // mate: header userId = accountId (NO uid) y el TLS autenticado
+          // presenta el cert de cuenta de ESTA sesion v2 (base64Cert).
+          _v2AccountId = data['accountId']?.toString() ?? _v2AccountId;
+          _v2Base64Cert = data['base64Cert']?.toString() ?? _v2Base64Cert;
+          _v2Client = null;
           _v2KeyCache = null;
           await _persistV2();
           _bleDiag = 'v2login OK host=' + host +
@@ -1522,6 +1528,8 @@ class LeapmotorApiClient {
       if (_v2r3 != null) await _secureV2.write(key: 'ble_v2r3', value: _v2r3);
       if (_v2AccessToken != null) await _secureV2.write(key: 'ble_v2token', value: _v2AccessToken);
       if (_v2Uid != null) await _secureV2.write(key: 'ble_v2uid', value: _v2Uid);
+      if (_v2AccountId != null) await _secureV2.write(key: 'ble_v2acct', value: _v2AccountId);
+      if (_v2Base64Cert != null) await _secureV2.write(key: 'ble_v2cert', value: _v2Base64Cert);
       final pr = await SharedPreferences.getInstance();
       await pr.remove('ble_v2r2');
       await pr.remove('ble_v2r3');
@@ -1535,6 +1543,8 @@ class LeapmotorApiClient {
       _v2r3 ??= await _secureV2.read(key: 'ble_v2r3');
       _v2AccessToken ??= await _secureV2.read(key: 'ble_v2token');
       _v2Uid ??= await _secureV2.read(key: 'ble_v2uid');
+      _v2AccountId ??= await _secureV2.read(key: 'ble_v2acct');
+      _v2Base64Cert ??= await _secureV2.read(key: 'ble_v2cert');
       if ((_v2r2?.isEmpty ?? true) || (_v2r3?.isEmpty ?? true)) {
         // Migracion: versiones anteriores guardaban r2/r3 en prefs en claro.
         final pr = await SharedPreferences.getInstance();
@@ -1584,7 +1594,9 @@ class LeapmotorApiClient {
       'deviceType': 'android',
       'nonce': nonce,
       'timestamp': timestamp,
-      'deviceId': deviceId,
+      // mate session_device_id: el deviceId firmado es el ligado al
+      // accessToken v2 (user_name[2] del JWT), no el de la sesion vieja.
+      'deviceId': deriveSessionDeviceId(_v2AccessToken, deviceId),
     };
     final signed = <String, String>{...fields, ...params};
     final sorted = signed.keys.toList()..sort();
@@ -1593,9 +1605,9 @@ class LeapmotorApiClient {
     return {
       ...fields,
       'sign': sign,
-      'digest': sign,
       'token': _v2AccessToken ?? token ?? '',
-      'userId': _v2Uid ?? userId ?? '',
+      // mate: userId = accountId; uid solo deriva la password del P12.
+      'userId': _v2AccountId ?? userId ?? '',
       'carvin': vin,
       'cartype': 'B10',
       'Content-Type': 'application/json',
@@ -1608,8 +1620,10 @@ class LeapmotorApiClient {
   /// true si r2/r3 disponibles (cargados de memoria o de prefs).
   Future<bool> bleV2Ready() async {
     await _ensureV2Params();
-    final ok = _v2r2 != null && _v2r2!.isNotEmpty && _v2r3 != null && _v2r3!.isNotEmpty;
-    _bleDiag = 'ready=' + ok.toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString() + ' v2tok=' + ((_v2AccessToken?.isNotEmpty ?? false)).toString();
+    final ok = _v2r2 != null && _v2r2!.isNotEmpty && _v2r3 != null && _v2r3!.isNotEmpty &&
+        (_v2AccessToken?.isNotEmpty ?? false) && (_v2AccountId?.isNotEmpty ?? false) &&
+        (_v2Base64Cert?.isNotEmpty ?? false);
+    _bleDiag = 'ready=' + ok.toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString() + ' v2tok=' + ((_v2AccessToken?.isNotEmpty ?? false)).toString() + ' acct=' + ((_v2AccountId?.isNotEmpty ?? false)).toString() + ' cert=' + ((_v2Base64Cert?.isNotEmpty ?? false)).toString();
     return ok;
   }
 
@@ -1621,32 +1635,95 @@ class LeapmotorApiClient {
     return _bleDiag;
   }
 
-  /// Metadatos BLE del vehiculo: MAC del controlador + version de protocolo.
-  Future<BleVehicleMetadata> getBleMetadata(String vin) => withTokenRetry(() async {
-    await _ensureV2Params();
-    final params = {'vin': vin, 'osType': 'Android', 'appVersion': 'V1.16.4-1'};
-    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig').replace(queryParameters: params);
+  /// Cliente TLS con el cert de cuenta de la sesion v2: appgateway
+  /// verifica el token contra ese cert (canon Z206); presentar el de la
+  /// sesion vieja con token v2 = 302002003 TOKEN_VERIFY_FAILED.
+  IOClient _v2AccountClient() {
+    if (_v2Client != null) return _v2Client!;
+    final cert = _v2Base64Cert ?? '';
+    if (cert.isEmpty || (_v2AccountId?.isEmpty ?? true)) return _accountClient!;
+    final p12 = base64.decode(cert);
+    final pw = deriveAccountP12Password(_v2AccountId!, _v2Uid ?? '');
+    final ctx = SecurityContext(withTrustedRoots: true);
+    ctx.useCertificateChainBytes(p12, password: pw);
+    ctx.usePrivateKeyBytes(p12, password: pw);
+    final hc = HttpClient(context: ctx);
+    hc.badCertificateCallback = (_, __, ___) => true;
+    return _v2Client = IOClient(hc);
+  }
+
+  /// Una llamada BLE con diagnostico sin secretos: etiqueta, variante,
+  /// http y code. Lanza LeapmotorApiException con ese texto.
+  Future<Map<String, dynamic>> _bleJson(
+      String label, String variante, Future<dynamic> Function() send) async {
+    final resp = await send();
+    Map<String, dynamic> env;
     try {
-      final response = await _accountClient!.get(uri, headers: _v16Headers(params: params, vin: vin));
-      final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'metadatos BLE'));
-      return parseBleMetadata(data);
-    } catch (e) {
-      throw Exception('DIAG[' + _bleDiag + '] :: ' + e.toString());
+      env = json.decode(resp.body as String) as Map<String, dynamic>;
+    } catch (_) {
+      throw LeapmotorApiException(-1,
+          label + ' [' + variante + '] http=' + resp.statusCode.toString() + ' sin JSON');
     }
-  });
+    final code = env['code'];
+    if (resp.statusCode != 200 || code != 0) {
+      throw LeapmotorApiException(
+          code is int ? code : -1,
+          label + ' [' + variante + '] http=' + resp.statusCode.toString() +
+              ' code=' + code.toString() + ' msg=' +
+              bleDiagCorta((env['message'] ?? env['msg'] ?? '').toString(), 80));
+    }
+    return _dataAsMap(env);
+  }
+
+  /// Provisionamiento BLE con 2 variantes acotadas y solo ante
+  /// TOKEN_VERIFY_FAILED: A) sesion v2 exacta a mate (token v2 +
+  /// userId=accountId + deviceId del JWT + cert de cuenta v2, sin
+  /// digest); B) sesion vieja (firma gateway + token viejo, como
+  /// LeapControl hace con el certificado BLE). Sin bucles.
+  Future<Map<String, dynamic>> _bleProvision(
+      String label, String vin, Map<String, String> params, bool esPost) async {
+    await _ensureV2Params();
+    final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/' +
+            (esPost
+                ? 'bluetoothkey/combine/syncBluetoothKeys'
+                : 'vehicleinfo/commonConfig'))
+        .replace(queryParameters: esPost ? null : params);
+    try {
+      return await _bleJson(label, 'v2', () => esPost
+          ? _v2AccountClient().post(uri,
+              headers: _v16Headers(params: params, vin: vin),
+              body: jsonEncode(params))
+          : _v2AccountClient().get(uri, headers: _v16Headers(params: params, vin: vin)));
+    } on LeapmotorApiException catch (e) {
+      if (e.statusCode != 302002003) rethrow;
+      _bleDiag = _bleDiag + ' | ' + label + ' v2 TOKEN_VERIFY, pruebo sesion vieja';
+      final headers = _signedHeaders(vin: vin, bodyParams: params)..addAll(_authHeaders());
+      try {
+        return await _bleJson(label, 'vieja', () => esPost
+            ? _accountClient!.post(uri,
+                headers: headers,
+                body: params.entries
+                    .map((kv) => kv.key + '=' + Uri.encodeComponent(kv.value))
+                    .join('&'))
+            : _accountClient!.get(uri, headers: headers));
+      } on LeapmotorApiException catch (e2) {
+        throw Exception('DIAG[' + _bleDiag + '] :: ' + e.message + ' || ' + e2.message);
+      }
+    }
+  }
+
+  /// Metadatos BLE del vehiculo: MAC del controlador + version de protocolo.
+  Future<BleVehicleMetadata> getBleMetadata(String vin) async {
+    final data = await _bleProvision('commonConfig', vin,
+        {'vin': vin, 'osType': 'Android', 'appVersion': 'V1.16.4-1'}, false);
+    return parseBleMetadata(data);
+  }
 
   /// Certificado de llave digital BLE (firma V1.16.4).
-  Future<BleCertData> fetchBleCertificate(String vin) => withTokenRetry(() async {
-    await _ensureV2Params();
-    final params = {'vin': vin};
-    final response = await _accountClient!.post(
-      Uri.parse('$kBaseUrl/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys'),
-      headers: _v16Headers(params: params, vin: vin),
-      body: jsonEncode(params),
-    );
-    final data = _dataAsMap(_parseBody(response.statusCode, response.body, 'certificado BLE'));
+  Future<BleCertData> fetchBleCertificate(String vin) async {
+    final data = await _bleProvision('syncBluetoothKeys', vin, {'vin': vin}, true);
     return parseBleCertificate(data);
-  });
+  }
 
   Future<VehicleStatus> getVehicleStatus(String vin) async {
     if (modoDemo) {
