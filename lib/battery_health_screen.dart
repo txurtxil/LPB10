@@ -16,6 +16,14 @@ import 'consumption_temp.dart';
 import 'history_archive.dart';
 import 'widget_chart.dart' show gBatteryKwh;
 
+/// Colores de las graficas de salud (fix #38): la app usa tema oscuro con
+/// fondo negro, pero las etiquetas iban en grey[700]/grey.shade600 a 9 px
+/// (contraste ~2,4:1 sobre la tarjeta oscura: cuesta ver los valores).
+/// Valores en blanco seminegrita y etiquetas en white70 dan >7:1.
+const kSaludValorColor = Colors.white;
+const kSaludEtiquetaColor = Colors.white70;
+const kSaludEjeColor = Colors.white38;
+
 class BatteryHealthScreen extends StatefulWidget {
   const BatteryHealthScreen({super.key});
   @override
@@ -144,7 +152,7 @@ class _BatteryHealthScreenState extends State<BatteryHealthScreen> {
                                   ? 'Nota: en cargas AC los kWh incluyen perdidas del cargador; valores sueltos muy altos se descartan del calculo.'
                                   : 'Note: AC charge kWh includes charger losses; single very high values are discarded from the estimate.',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 11, color: Colors.grey),
+                              style: const TextStyle(fontSize: 11, color: kSaludEtiquetaColor),
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -153,7 +161,7 @@ class _BatteryHealthScreenState extends State<BatteryHealthScreen> {
                                 ? 'dispersion ±${_salud.dispersionPct?.toStringAsFixed(1) ?? '--'} % · ${_salud.numEstimaciones} cargas medidas${_salud.excluidasFrio > 0 ? ' · ${_salud.excluidasFrio} con bateria fria fuera del computo' : ''}'
                                 : 'scatter ±${_salud.dispersionPct?.toStringAsFixed(1) ?? '--'} % · ${_salud.numEstimaciones} measured charges${_salud.excluidasFrio > 0 ? ' · ${_salud.excluidasFrio} cold-pack charges left out' : ''}',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                            style: TextStyle(fontSize: 12, color: kSaludEtiquetaColor),
                           ),
                         ],
                       ],
@@ -190,7 +198,7 @@ class _BatteryHealthScreenState extends State<BatteryHealthScreen> {
                                     const SizedBox(height: 2),
                                     Text(
                                       '${e.socIni.toStringAsFixed(0)}>${e.socFin.toStringAsFixed(0)} % · ${e.energiaKwh.toStringAsFixed(1)} kWh${e.tempMin != null ? ' · ${e.tempMin!.toStringAsFixed(0)} C' : ''}${e.excluida ? (es ? ' · fria: fuera de la salud' : ' · cold: left out') : ''}',
-                                      style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+                                      style: TextStyle(fontSize: 11, color: kSaludEtiquetaColor),
                                     ),
                                   ],
                                 ),
@@ -230,7 +238,7 @@ class _BatteryHealthScreenState extends State<BatteryHealthScreen> {
                           es
                               ? 'Carga perdida desde que se apaga el coche hasta el siguiente encendido: incluye la climatizacion con el coche apagado. La cifra es la perdida total entre el tiempo total aparcado en todas las paradas, incluidas las que no perdieron nada. Se calcula solo a partir de la telemetria registrada; no hay que introducir nada.'
                               : 'Charge lost from parking to next drive: includes climate while parked. The figure is total loss over total parked time across all stops, including those that lost nothing. Computed from stored telemetry; nothing to enter.',
-                          style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+                          style: TextStyle(fontSize: 11, color: kSaludEtiquetaColor),
                         ),
                       ],
                     ),
@@ -267,7 +275,7 @@ class _BatteryHealthScreenState extends State<BatteryHealthScreen> {
                     es
                         ? 'Cada barra es un intervalo en el que el coche estuvo aparcado y sin cargar al menos una hora. Las barras palidas son paradas con caidas al nivel del ruido del sensor y no entran en la cifra principal.'
                         : 'Each bar is an interval with the car parked and not charging for at least one hour. Pale bars are stops with sensor-noise-level drops and do not count for the main figure.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+                    style: TextStyle(fontSize: 11, color: kSaludEtiquetaColor),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -285,7 +293,7 @@ class _BatteryHealthScreenState extends State<BatteryHealthScreen> {
                                   ? 'Cada punto es un tramo de conduccion: consumo (% de bateria por 100 km) frente a la temperatura. La temperatura exterior llega de Open-Meteo desde la v3.60.182; cuando haya tramos suficientes veras aqui la curva de tu coche (en frio consume mas).'
                                   : 'Each point is a driving leg: consumption (% of battery per 100 km) against temperature. Outdoor temperature comes from Open-Meteo since v3.60.182; once there are enough legs you will see your car curve here (cold costs more).',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                              style: TextStyle(fontSize: 12, color: kSaludEtiquetaColor),
                             ),
                           )
                         : SizedBox(
@@ -305,7 +313,7 @@ class _BatteryHealthScreenState extends State<BatteryHealthScreen> {
                       es
                           ? '${_puntosConsumo.length} tramos. Eje X: temperatura (C, exterior si la hay; del paquete si no). Eje Y: % de bateria por 100 km.'
                           : '${_puntosConsumo.length} legs. X axis: temperature (C, outdoor if available, pack otherwise). Y axis: % of battery per 100 km.',
-                      style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+                      style: TextStyle(fontSize: 11, color: kSaludEtiquetaColor),
                     ),
                   ),
               ],
@@ -339,7 +347,7 @@ class _ScatterConsumoPainter extends CustomPainter {
     if (maxC - minC < 1) { minC -= 0.5; maxC += 0.5; }
 
     final ejes = Paint()
-      ..color = Colors.grey.shade400
+      ..color = kSaludEjeColor
       ..strokeWidth = 1;
     final origen = Offset(margenIzq, margenArr + h);
     // ejes
@@ -349,7 +357,7 @@ class _ScatterConsumoPainter extends CustomPainter {
     void etiqueta(String txt, Offset pos) {
       final tp = TextPainter(
           text: TextSpan(
-              text: txt, style: TextStyle(fontSize: 9, color: Colors.grey.shade600)),
+              text: txt, style: const TextStyle(fontSize: 11, color: kSaludEtiquetaColor)),
           textDirection: TextDirection.ltr)
         ..layout();
       tp.paint(canvas, pos);
@@ -359,18 +367,18 @@ class _ScatterConsumoPainter extends CustomPainter {
     final maxTLbl = '${maxT.toStringAsFixed(0)} C';
     final tpMax = TextPainter(
         text: TextSpan(
-            text: maxTLbl, style: TextStyle(fontSize: 9, color: Colors.grey.shade600)),
+            text: maxTLbl, style: const TextStyle(fontSize: 11, color: kSaludEtiquetaColor)),
         textDirection: TextDirection.ltr)
       ..layout();
     tpMax.paint(canvas, Offset(margenIzq + w - tpMax.width, margenArr + h + 4));
     etiqueta(maxC.toStringAsFixed(0), Offset(2, margenArr));
     etiqueta(minC.toStringAsFixed(0), Offset(2, margenArr + h - 10));
 
-    final puntosPaint = Paint()..color = color.withOpacity(0.65);
+    final puntosPaint = Paint()..color = color.withOpacity(0.9);
     for (final p in puntos) {
       final x = margenIzq + (p.temp - minT) / (maxT - minT) * w;
       final y = margenArr + h - (p.pct100km - minC) / (maxC - minC) * h;
-      canvas.drawCircle(Offset(x, y), 3, puntosPaint);
+      canvas.drawCircle(Offset(x, y), 3.5, puntosPaint);
     }
   }
 
@@ -405,21 +413,25 @@ class _GraficoParadas extends StatelessWidget {
                   children: [
                     Text(
                       valores[i].toStringAsFixed(verPctDia ? 2 : 1),
-                      style: TextStyle(fontSize: 9, color: Colors.grey[700]),
+                      style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: kSaludValorColor),
                     ),
                     const SizedBox(height: 2),
                     Container(
                       height: maxV > 0 ? (alto * valores[i] / maxV).clamp(2.0, alto) : 2.0,
                       margin: const EdgeInsets.symmetric(horizontal: 3),
                       decoration: BoxDecoration(
-                        color: paradas[i].esRuido ? color.withOpacity(0.3) : color,
+                        color: paradas[i].esRuido ? color.withOpacity(0.45) : color,
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       fecha(paradas[i].iniMs).substring(0, 5),
-                      style: TextStyle(fontSize: 9, color: Colors.grey[700]),
+                      style: const TextStyle(
+                          fontSize: 10, color: kSaludEtiquetaColor),
                     ),
                   ],
                 ),
