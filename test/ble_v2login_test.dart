@@ -70,4 +70,36 @@ void main() {
   test('bleSyncHelp anota legacy result=39', () {
     expect(bleSyncHelp(302000002, 39), contains('result=39'));
   });
+
+  test('bleLegacyForm vector sintetico LeapControl oldSignedParams', () {
+    // Valores ordenados por clave: deviceID,nonce,timespan,token,vin
+    // md5("dev-sintetico12345671700000000000token-sinteticoVIN12345678903281")
+    // = 75a5764fae82d785b0da33074412b0eb -> [8..24] ae82d785b0da3307
+    final form = bleLegacyForm(
+      vin: 'VIN12345678903281',
+      deviceID: 'dev-sintetico',
+      token: 'token-sintetico',
+      timespan: '1700000000000',
+      nonce: '1234567',
+    );
+    expect(form['signStr'], 'ae82d785b0da3307');
+    expect(form.containsKey('token'), isFalse);
+    expect(form.keys.toSet(),
+        {'timespan', 'nonce', 'deviceID', 'vin', 'signStr'});
+  });
+  test('bleLegacyNonce rango LeapControl 10000..10009999', () {
+    for (var i = 0; i < 200; i++) {
+      final n = int.parse(bleLegacyNonce());
+      expect(n, inInclusiveRange(10000, 10009999));
+    }
+  });
+  test('bleAppCenterSyncUrl valida https y host leapmotor', () {
+    expect(
+        bleAppCenterSyncUrl('https://appcenter-eu.leapmotor-international.de'),
+        'https://appcenter-eu.leapmotor-international.de/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys');
+    expect(bleAppCenterSyncUrl('http://x.leapmotor.com'), isNull);
+    expect(bleAppCenterSyncUrl('https://evil.example.com'), isNull);
+    expect(bleAppCenterSyncUrl(null), isNull);
+    expect(bleAppCenterSyncUrl(''), isNull);
+  });
 }

@@ -1151,6 +1151,44 @@ String bleLegacySignStr(Map<String, String> campos) {
   return crypto.md5.convert(utf8.encode(msg)).toString().substring(8, 24);
 }
 
+/// Nonce legacy exacto LeapControl Crypto.randomNonce:
+/// 10000 + random*10_000_000 (5-8 cifras). Beta.48 usaba 5 cifras fijas.
+String bleLegacyNonce([Random? rnd]) =>
+    (10000 + (rnd ?? Random()).nextInt(10000000)).toString();
+
+/// Form legacy oldSignedParams (LeapControl): timespan ms, nonce,
+/// deviceID de la sesion vieja, vin; el token firma pero no viaja.
+Map<String, String> bleLegacyForm({
+  required String vin,
+  required String deviceID,
+  required String token,
+  required String timespan,
+  required String nonce,
+}) {
+  final form = <String, String>{
+    'timespan': timespan,
+    'nonce': nonce,
+    'deviceID': deviceID,
+    'vin': vin,
+  };
+  form['signStr'] = bleLegacySignStr({...form, 'token': token});
+  return form;
+}
+
+/// URL legacy en el appCenter de la cuenta (LeapControl: la oficial usa
+/// el dominio appCenter asignado por cuenta + firma vieja; el gateway
+/// publico es el fallback). Solo https y host leapmotor.
+String? bleAppCenterSyncUrl(String? appCenter) {
+  if (appCenter == null || appCenter.isEmpty) return null;
+  final uri = Uri.tryParse(appCenter);
+  if (uri == null || uri.scheme != 'https') return null;
+  final host = uri.host;
+  if (!(host.endsWith('.leapmotor-international.de') ||
+      host.endsWith('.leapmotor.com') ||
+      host.endsWith('.leapmotor.cn'))) return null;
+  return 'https://$host/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys';
+}
+
 /// Texto de ayuda del sync BLE segun los codigos reales de cada variante.
 /// 302000002 (dk, msg vacio) no consta en canon ni en codigo abierto:
 /// no es firma (302002002), ni token (302002003/004), que ya pasaron
@@ -1803,6 +1841,71 @@ class LeapmotorApiClient {
     return data ?? <String, dynamic>{};
   }
 
+  /// appCenter de la cuenta via getCarRoute (LeapControl, host global;
+  /// en EU global-master .de como la ruta dk). Null si no consta.
+  Future<String?> _bleAppCenter(String vin) async {
+    try {
+      final uri = Uri.parse(
+              '$kV2LoginHost/app/app-global-service/v1/vehicle/getCarRoute')
+          .replace(queryParameters: {'vin': vin});
+      final resp = await _v2AccountClient()
+          .get(uri, headers: _v16Headers(params: {'vin': vin}, vin: vin));
+      final env = json.decode(resp.body) as Map<String, dynamic>;
+      String? buscar(dynamic v) {
+        if (v is Map) {
+          final a = v['appCenter'];
+          if (a is String && a.isNotEmpty) return a;
+          for (final x in v.values) {
+            final r = buscar(x);
+            if (r != null) return r;
+          }
+        }
+        return null;
+      }
+      final center = buscar(env);
+      _bleDiag = _bleDiag + ' | getCarRoute http=' + resp.statusCode.toString() +
+          ' appCenter=' + (center == null ? 'no' : 'si');
+      return center;
+    } catch (err) {
+      _bleDiag = _bleDiag + ' | getCarRoute fallo ' + err.runtimeType.toString();
+      return null;
+    }
+  }
+
+  /// Una variante legacy syncBluetoothKeys estilo LeapControl.
+  /// gateway=false: appCenter + headers viejos + TLS plano.
+  /// gateway=true: gateway .de + headers combinados + cert v2.
+  Future<Map<String, dynamic>> _bleLegacySync(
+      String label, String vin, String url,
+      {required bool gateway, required String variante}) async {
+    final form = bleLegacyForm(
+      vin: vin,
+      deviceID: deviceId,
+      token: token!,
+      timespan: DateTime.now().millisecondsSinceEpoch.toString(),
+      nonce: bleLegacyNonce(),
+    );
+    final headers = <String, String>{
+      'User-Agent': 'okhttp/4.9.3',
+      'APPPlatform': 'Android',
+      'APPVersion': 'V1.16.4-1',
+      'APPImei': deviceId,
+      'C-VERSIONS': 'APP',
+      'XFX-CDN-VRS': 'v4',
+      'XFX-CDN-CROSS-NODE': token!,
+    };
+    if (gateway) {
+      headers.addAll(_v16Headers(params: form, vin: vin));
+    }
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    final vin4 = vin.length >= 4 ? vin.substring(vin.length - 4) : vin;
+    final client = gateway ? _v2AccountClient() : IOClient();
+    return _bleJson(
+        label,
+        variante + ' campos=timespan,nonce,deviceID,vin,signStr vin4=' + vin4,
+        () => client.post(Uri.parse(url), headers: headers, body: form));
+  }
+
   /// Provisionamiento BLE con 2 variantes acotadas y solo ante
   /// TOKEN_VERIFY_FAILED: A) sesion v2 exacta a mate (token v2 +
   /// userId=accountId + deviceId del JWT + cert de cuenta v2, sin
@@ -1829,35 +1932,39 @@ class LeapmotorApiClient {
         // cliente TLS de la sesion vieja. Beta.46 mandaba JSON v2 aqui:
         // eso no era la variante legacy.
         _bleDiag = _bleDiag + ' | sync dk fallo (' + e.message + '), pruebo legacy sesion vieja';
-        if ((token?.isEmpty ?? true) || _accountClient == null) {
+        if ((token?.isEmpty ?? true)) {
           throw Exception(e.message + ' || legacy-vieja sin sesion vieja' +
               bleSyncHelp(e.statusCode, -999));
         }
-        final form = <String, String>{
-          'timespan': DateTime.now().millisecondsSinceEpoch.toString(),
-          'nonce': (10000 + Random().nextInt(90000)).toString(),
-          'deviceID': deviceId,
-          'vin': vin,
-        };
-        form['signStr'] = bleLegacySignStr({...form, 'token': token!});
-        try {
-          return await _bleJson(label, 'legacy-vieja campos=timespan,nonce,deviceID,vin,signStr vin4=$vin4',
-              () => _accountClient!.post(Uri.parse(kBleSyncLegacyUrl),
-                  headers: {
-                    'User-Agent': 'okhttp/4.9.3',
-                    'APPPlatform': 'Android',
-                    'APPVersion': 'V1.16.4-1',
-                    'APPImei': deviceId,
-                    'C-VERSIONS': 'APP',
-                    'XFX-CDN-VRS': 'v4',
-                    'XFX-CDN-CROSS-NODE': token!,
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                  },
-                  body: form));
-        } on LeapmotorApiException catch (e2) {
-          throw Exception(e.message + ' || ' + e2.message +
-              bleSyncHelp(e.statusCode, e2.statusCode));
+        // LeapControl fetchBluetoothKeyCertificate: A) appCenter de la
+        // cuenta + solo headers viejos + cliente TLS plano (sin cert de
+        // cuenta); B) gateway publico + headers combinados viejo+gateway.
+        // Beta.48 hacia gateway .de con solo headers viejos y cert de
+        // cuenta: ni A ni B, result=39. Maximo 2 variantes legacy.
+        final errores = <String>[e.message];
+        var ultimoCode = -999;
+        final appCenter = await _bleAppCenter(vin);
+        final urlCenter = bleAppCenterSyncUrl(appCenter);
+        if (urlCenter != null) {
+          try {
+            return await _bleLegacySync(label, vin, urlCenter,
+                gateway: false, variante: 'legacy-appcenter');
+          } on LeapmotorApiException catch (e2) {
+            errores.add(e2.message);
+            ultimoCode = e2.statusCode;
+          }
+        } else {
+          errores.add('legacy-appcenter sin ruta appCenter');
         }
+        try {
+          return await _bleLegacySync(label, vin, kBleSyncLegacyUrl,
+              gateway: true, variante: 'legacy-gateway');
+        } on LeapmotorApiException catch (e3) {
+          errores.add(e3.message);
+          ultimoCode = e3.statusCode;
+        }
+        throw Exception(errores.join(' || ') +
+            bleSyncHelp(e.statusCode, ultimoCode));
       }
     }
     final uri = Uri.parse('$kBaseUrl/carownerservice/v3/api/vehicleinfo/commonConfig')
