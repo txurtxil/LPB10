@@ -102,4 +102,30 @@ void main() {
     expect(bleAppCenterSyncUrl(null), isNull);
     expect(bleAppCenterSyncUrl(''), isNull);
   });
+
+  test('beta.50 familia token v2 y JWT caducado', () {
+    expect(bleEsFalloTokenV2(302002004), isTrue);
+    expect(bleEsFalloTokenV2(302002003), isTrue);
+    expect(bleEsFalloTokenV2(302000002), isFalse);
+    expect(bleJwtCaducado('eyJhbGciOiAibm9uZSJ9.eyJleHAiOiAxMDAwfQ.sig', 2000), isTrue);
+    expect(bleJwtCaducado('eyJhbGciOiAibm9uZSJ9.eyJleHAiOiAxMDAwfQ.sig', 500), isFalse);
+    expect(bleJwtCaducado('no-jwt', 2000), isFalse);
+    expect(bleJwtCaducado(null, 2000), isFalse);
+  });
+  test('beta.50 orden: legacy primero, credenciales solo al final', () {
+    expect(bleProvisionPaso(legacyOk: true, v2Ready: false,
+        dkFalloToken: true, refreshOk: false, credencialesDadas: false),
+        'listo-legacy');
+    expect(bleProvisionPaso(legacyOk: false, v2Ready: true,
+        dkFalloToken: false, refreshOk: false, credencialesDadas: false), 'dk');
+    expect(bleProvisionPaso(legacyOk: false, v2Ready: true,
+        dkFalloToken: true, refreshOk: true, credencialesDadas: false),
+        'dk-tras-refresh');
+    expect(bleProvisionPaso(legacyOk: false, v2Ready: false,
+        dkFalloToken: true, refreshOk: false, credencialesDadas: false),
+        'pedir-credenciales');
+    expect(bleProvisionPaso(legacyOk: false, v2Ready: false,
+        dkFalloToken: true, refreshOk: false, credencialesDadas: true),
+        'dk-tras-login');
+  });
 }

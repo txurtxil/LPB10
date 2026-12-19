@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../car_bt_bridge.dart';
 import '../leapmotor_engine.dart';
+import 'ble_key_provision.dart';
 import 'ble_key_service.dart';
 
 class BleKeyScreen extends StatefulWidget {
@@ -135,41 +136,77 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Escribe el VIN primero')));
       return;
     }
-    final ready0 = await c.bleV2Ready();
-    if (!ready0) {
-      final creds = await _askCredentials();
-      if (creds == null) {
-        setState(() => _cloudError = 'cancelado: sin signParam r2/r3 no hay certificado BLE');
-        return;
-      }
-      setState(() => _cloudBusy = true);
-      final diag = await c.captureV2SignParam(creds.$1, creds.$2);
-      if (!(await c.bleV2Ready())) {
-        setState(() => _cloudBusy = false);
-        setState(() => _cloudError = 'v2login fallo: ' + diag + '\nRevisa email/contrasena de Leapmotor y conexion; si el codigo es 112 o 302010102, trae este texto completo.');
-        return;
-      }
-    }
-    setState(() => _cloudBusy = true);
+    setState(() { _cloudBusy = true; _cloudError = ''; });
+    final errores = <String>[];
+    BleCertData? cert;
     try {
-      final meta = await c.getBleMetadata(vin);
-      final cert = await c.fetchBleCertificate(vin);
+      // Orden beta.50: legacy con sesion vieja primero, sin esperar al
+      // v2login ni pedir credenciales. Si el JWT v2 caduco (TTL 7200 s)
+      // y hay refreshToken, refresco silencioso una vez antes: restaura
+      // getCarRoute y la firma combinada del gateway legacy.
+      if (await c.bleV2TokenCaducado()) {
+        await c.refreshV2Once(vin);
+      }
+      try {
+        cert = await c.fetchBleCertificateLegacy(vin);
+      } catch (e) {
+        errores.add('legacy: $e');
+      }
+      // dk solo si legacy no provisiono.
+      if (cert == null && await c.bleV2Ready()) {
+        try {
+          cert = await c.fetchBleCertificateDk(vin);
+        } catch (e) {
+          errores.add('dk: $e');
+          final code = e is LeapmotorApiException ? e.statusCode : -999;
+          if (bleEsFalloTokenV2(code) && await c.refreshV2Once(vin)) {
+            try {
+              cert = await c.fetchBleCertificateDk(vin);
+            } catch (e2) {
+              errores.add('dk tras refresh: $e2');
+            }
+          }
+        }
+      }
+      // Credenciales una sola vez y solo si nada provisiono: relogin
+      // v2 y reintento dk una vez. Cancelar deja el error completo.
+      if (cert == null) {
+        if (mounted) setState(() => _cloudBusy = false);
+        final creds = await _askCredentials();
+        if (creds == null) {
+          setState(() => _cloudError =
+              errores.join('\n') + '\nCancelado: sin relogin v2 no se reintenta la ruta dk. Diag: ' + c.bleDiag);
+          return;
+        }
+        setState(() => _cloudBusy = true);
+        final diag = await c.captureV2SignParam(creds.$1, creds.$2);
+        if (!(await c.bleV2Ready())) {
+          setState(() => _cloudError =
+              errores.join('\n') + '\nv2login fallo: ' + diag);
+          return;
+        }
+        cert = await c.fetchBleCertificateDk(vin);
+      }
+      // commonConfig best-effort: solo MAC/version, no bloquea.
+      final meta = await c.getBleMetadataOptional(vin);
       setState(() {
-        _mac.text = meta.mac;
-        _pub.text = cert.ecdhPublicKey;
+        if (meta != null && meta.mac.isNotEmpty) _mac.text = meta.mac;
+        _pub.text = cert!.ecdhPublicKey;
         _card.text = cert.passwordCard;
         _sign.text = cert.signResult;
         _plain.text = cert.plainText;
         _sm2 = cert.keyType == 1;
         if (_acc.text.isEmpty) _acc.text = c.userId ?? '';
         if (_dev.text.isEmpty) _dev.text = c.deviceId;
+        _cloudError = meta == null
+            ? 'Certificado obtenido; commonConfig no dio MAC (opcional en scan). Diag: ' + c.bleDiag
+            : '';
       });
       _apply();
       await _save();
-      setState(() => _cloudError = '');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Datos obtenidos de la nube')));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      setState(() => _cloudError = (errores.isEmpty ? '' : errores.join('\n') + '\n') + 'Error: $e\nDiag: ' + c.bleDiag);
     } finally {
       if (mounted) setState(() => _cloudBusy = false);
     }
