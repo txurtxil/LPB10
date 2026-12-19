@@ -1178,14 +1178,19 @@ Map<String, String> bleLegacyForm({
 /// URL legacy en el appCenter de la cuenta (LeapControl: la oficial usa
 /// el dominio appCenter asignado por cuenta + firma vieja; el gateway
 /// publico es el fallback). Solo https y host leapmotor.
+/// Host Leapmotor de infraestructura (appCenter/gateway/global).
+/// Unico alcance de la excepcion TLS del appCenter (beta.51).
+bool bleHostLeapmotor(String host) =>
+    host.endsWith('.leapmotor-international.de') ||
+    host.endsWith('.leapmotor.com') ||
+    host.endsWith('.leapmotor.cn');
+
 String? bleAppCenterSyncUrl(String? appCenter) {
   if (appCenter == null || appCenter.isEmpty) return null;
   final uri = Uri.tryParse(appCenter);
   if (uri == null || uri.scheme != 'https') return null;
   final host = uri.host;
-  if (!(host.endsWith('.leapmotor-international.de') ||
-      host.endsWith('.leapmotor.com') ||
-      host.endsWith('.leapmotor.cn'))) return null;
+  if (!bleHostLeapmotor(host)) return null;
   return 'https://$host/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys';
 }
 
@@ -1960,8 +1965,12 @@ class LeapmotorApiClient {
         return null;
       }
       final center = buscar(env);
+      final hostCenter = center == null ? null : Uri.tryParse(center)?.host;
       _bleDiag = _bleDiag + ' | getCarRoute http=' + resp.statusCode.toString() +
-          ' appCenter=' + (center == null ? 'no' : 'si');
+          ' appCenter=' + (center == null ? 'no' : 'si') +
+          (hostCenter == null || hostCenter.isEmpty
+              ? ''
+              : ' host=' + hostCenter);
       return center;
     } catch (err) {
       _bleDiag = _bleDiag + ' | getCarRoute fallo ' + err.runtimeType.toString();
@@ -1996,7 +2005,7 @@ class LeapmotorApiClient {
     }
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
     final vin4 = vin.length >= 4 ? vin.substring(vin.length - 4) : vin;
-    final client = gateway ? _v2AccountClient() : IOClient();
+    final client = gateway ? _v2AccountClient() : _bleAppCenterClient();
     return _bleJson(
         label,
         variante + ' campos=timespan,nonce,deviceID,vin,signStr vin4=' + vin4,
@@ -2017,6 +2026,21 @@ class LeapmotorApiClient {
             body: jsonEncode({'vin': vin})));
   }
 
+  /// Cliente appCenter (beta.51): raices de confianza del sistema y,
+  /// solo si la verificacion de cadena falla (el appCenter presenta
+  /// cadena que Dart no completa: CERTIFICATE_VERIFY_FAILED beta.50,
+  /// mientras LeapControl usa raices Android), excepcion acotada a
+  /// hosts *.leapmotor-international.de/.com/.cn verificando el
+  /// hostname pedido. Nada de aceptar cualquier certificado en el
+  /// resto de la app por esta via.
+  IOClient _bleAppCenterClient() {
+    final hc = HttpClient(
+        context: SecurityContext(withTrustedRoots: true));
+    hc.badCertificateCallback =
+        (cert, host, port) => bleHostLeapmotor(host);
+    return IOClient(hc);
+  }
+
   /// Variantes legacy con sesion vieja (LeapControl): A) appCenter de
   /// la cuenta + headers viejos + TLS plano; B) gateway + headers
   /// combinados. No necesitan token v2 vigente salvo getCarRoute y la
@@ -2033,7 +2057,8 @@ class LeapmotorApiClient {
     if (urlCenter != null) {
       try {
         return await _bleLegacySync('syncBluetoothKeys', vin, urlCenter,
-            gateway: false, variante: 'legacy-appcenter');
+            gateway: false,
+            variante: 'legacy-appcenter host=' + Uri.parse(urlCenter).host);
       } catch (e2) {
         errores.add(e2.toString());
         if (e2 is LeapmotorApiException) ultimoCode = e2.statusCode;

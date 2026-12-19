@@ -128,4 +128,14 @@ void main() {
         dkFalloToken: true, refreshOk: false, credencialesDadas: true),
         'dk-tras-login');
   });
+
+  test('host Leapmotor: alcance excepcion TLS appCenter beta.51', () {
+    expect(bleHostLeapmotor('appcenter-eu.leapmotor-international.de'), isTrue);
+    expect(bleHostLeapmotor('x.leapmotor.com'), isTrue);
+    expect(bleHostLeapmotor('x.leapmotor.cn'), isTrue);
+    expect(bleHostLeapmotor('leapmotor-international.de'), isFalse);
+    expect(bleHostLeapmotor('evil-leapmotor.com'), isFalse);
+    expect(bleHostLeapmotor('x.leapmotor.com.evil.com'), isFalse);
+    expect(bleHostLeapmotor('example.com'), isFalse);
+  });
 }

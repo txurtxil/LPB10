@@ -175,7 +175,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
         final creds = await _askCredentials();
         if (creds == null) {
           setState(() => _cloudError =
-              errores.join('\n') + '\nCancelado: sin relogin v2 no se reintenta la ruta dk. Diag: ' + c.bleDiag);
+              errores.join('\n') + '\nCredenciales no introducidas: sin relogin v2 no se reintentan legacy-gateway ni dk con token fresco. Diag: ' + c.bleDiag);
           return;
         }
         setState(() => _cloudBusy = true);
@@ -185,7 +185,17 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
               errores.join('\n') + '\nv2login fallo: ' + diag);
           return;
         }
-        cert = await c.fetchBleCertificateDk(vin);
+        // Token fresco: reintentar legacy (gateway firma combinada
+        // con v2: en beta.50 cayo 302002004 antes del relogin y no
+        // se reintento) y despues dk, una vez cada una.
+        try {
+          cert = await c.fetchBleCertificateLegacy(vin);
+        } catch (e) {
+          errores.add('legacy tras relogin: $e');
+        }
+        if (cert == null) {
+          cert = await c.fetchBleCertificateDk(vin);
+        }
       }
       // commonConfig best-effort: solo MAC/version, no bloquea.
       final meta = await c.getBleMetadataOptional(vin);
