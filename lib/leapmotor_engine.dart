@@ -1279,17 +1279,100 @@ String bleEnvelopeMsg(Map<String, dynamic> env) {
   return '';
 }
 
-/// Datos utiles del envoltorio: data/result (objeto o JSON-string),
-/// o la raiz si ya trae bluetoothKey/config/material de llave.
+/// data string -> mapa si es JSON o base64(base64url) de JSON.
+/// Beta.51: legacy-gateway code=-1 con data:str(447). El material
+/// completo no cabe ahi (canon Z35/Z39: ~1 KB, ecdhPublicKey PEM 871
+/// chars solo) y LeapControl fromResponse descarta code!=0/200 y exige
+/// data objeto: ese string no es material segun la referencia. Aun asi,
+/// si decodifica a material valido completo se rescata (validado abajo);
+/// si no, solo se diagnostica su estructura, nunca su valor.
+Map<String, dynamic>? bleDataStringMap(String s) {
+  final t = s.trim();
+  Map<String, dynamic>? deJson(String x) {
+    try {
+      final d = json.decode(x);
+      if (d is Map) return Map<String, dynamic>.from(d);
+      if (d is String) return deJson(d);
+    } catch (_) {}
+    return null;
+  }
+  final directo = deJson(t);
+  if (directo != null) return directo;
+  if (t.length < 8 || !RegExp(r'^[A-Za-z0-9+/=_-]+$').hasMatch(t)) return null;
+  try {
+    var b = t.replaceAll('-', '+').replaceAll('_', '/');
+    b += '=' * ((4 - b.length % 4) % 4);
+    return deJson(utf8.decode(base64.decode(b)));
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Material de llave valido completo (criterio LeapControl
+/// BleKeyCertificate: passwordCard >=80 ASCII, resto no vacio).
+bool bleMaterialValido(Map<String, dynamic> data) {
+  final nodo = data['bluetoothKey'] ?? data['bluetooth_key'];
+  final bk = nodo is Map ? Map<String, dynamic>.from(nodo) : data;
+  String campo(String a, String b) => (bk[a] ?? bk[b] ?? '').toString();
+  final pc = campo('passwordCard', 'password_card');
+  return campo('ecdhPublicKey', 'ecdh_public_key').isNotEmpty &&
+      pc.length >= 80 &&
+      pc.codeUnits.every((c) => c <= 127) &&
+      campo('plainText', 'plain_text').isNotEmpty &&
+      campo('signResult', 'sign_result').isNotEmpty;
+}
+
+/// Estructura de un data string sin valores: JSON/base64/hex/JWT,
+/// longitud decodificada, % imprimible y presencia de palabras clave
+/// del material (solo si/no). Para decidir que es sin exponerlo.
+String bleDataStringDiag(String s) {
+  final t = s.trim();
+  final mapa = bleDataStringMap(t);
+  final esB64 = t.length >= 8 &&
+      RegExp(r'^[A-Za-z0-9+/=_-]+$').hasMatch(t) &&
+      t.length % 4 != 1;
+  var declen = -1;
+  var imprimible = -1;
+  if (esB64) {
+    try {
+      var b = t.replaceAll('-', '+').replaceAll('_', '/');
+      b += '=' * ((4 - b.length % 4) % 4);
+      final bytes = base64.decode(b);
+      declen = bytes.length;
+      if (bytes.isNotEmpty) {
+        imprimible = (100 *
+                bytes.where((c) => c == 10 || c == 13 || (c >= 32 && c < 127)).length /
+                bytes.length)
+            .round();
+      }
+    } catch (_) {}
+  }
+  final kw = [
+    for (final k in const ['bluetoothKey', 'ecdhPublicKey', 'passwordCard', 'plainText', 'signResult'])
+      if (t.contains(k)) k
+  ];
+  return 'dataStr len=${t.length} json=${mapa != null ? 'si' : 'no'}'
+      '${mapa != null ? ' claves=${mapa.keys.join('/')}' : ''}'
+      ' b64=${esB64 ? 'si' : 'no'} declen=$declen printable=$imprimible%'
+      ' hex=${RegExp(r'^[0-9a-fA-F]+$').hasMatch(t) ? 'si' : 'no'}'
+      ' jwtSegs=${t.split('.').length}'
+      ' kw=${kw.isEmpty ? 'ninguna' : kw.join('/')}';
+}
+
+/// appCenter == gateway publico (prueba owner beta.51: getCarRoute
+/// devuelve appgateway...de): la variante appcenter con TLS plano sin
+/// certificado siempre cierra (Connection closed) y la gateway ya
+/// cubre ese host con headers combinados + cert v2. Saltarla.
+bool bleAppCenterEsGateway(String? urlCenter) =>
+    urlCenter != null &&
+    Uri.tryParse(urlCenter)?.host == Uri.parse(kBleSyncLegacyUrl).host;
+
+/// Datos utiles del envoltorio: data/result (objeto, JSON-string o
+/// base64 de JSON), o la raiz si ya trae bluetoothKey/config/material.
 Map<String, dynamic>? bleEnvelopeData(Map<String, dynamic> env) {
   Map<String, dynamic>? asMap(dynamic v) {
     if (v is Map) return Map<String, dynamic>.from(v);
-    if (v is String && v.contains('{')) {
-      try {
-        final d = json.decode(v);
-        if (d is Map) return Map<String, dynamic>.from(d);
-      } catch (_) {}
-    }
+    if (v is String) return bleDataStringMap(v);
     return null;
   }
   final data = asMap(env['data']) ?? asMap(env['result']);
@@ -1327,7 +1410,14 @@ String bleBodyDiag(String body, String? contentType) {
   } catch (_) {
     forma = body.trimLeft().startsWith('<') ? 'HTML' : 'texto';
   }
-  return bleDiagCorta('ct=$ct len=${body.length} $forma', 200);
+  var extra = '';
+  try {
+    final d = json.decode(body);
+    if (d is Map && d['data'] is String) {
+      extra = ' ' + bleDataStringDiag(d['data'] as String);
+    }
+  } catch (_) {}
+  return bleDiagCorta('ct=$ct len=${body.length} $forma$extra', 320);
 }
 
 class LeapmotorApiClient {
@@ -1929,9 +2019,16 @@ class LeapmotorApiClient {
     // y sin success=false tambien es exito: no perder un material valido.
     final code = bleEnvelopeCode(env);
     final data = bleEnvelopeData(env);
+    // Rescate beta.52: code=-1 pero data (objeto/string/base64)
+    // decodifica a material valido completo -> provisionar igual.
+    final rescate = data != null && bleMaterialValido(data);
+    if (rescate && code != 0 && code != 200) {
+      _bleDiag = _bleDiag + ' | ' + label + ' material rescatado pese a code=' +
+          code.toString();
+    }
     final ok = resp.statusCode == 200 &&
         env['success'] != false &&
-        (code == 0 || code == 200 || (code == null && data != null));
+        (code == 0 || code == 200 || (code == null && data != null) || rescate);
     if (!ok) {
       throw LeapmotorApiException(
           code ?? -1,
@@ -2054,7 +2151,10 @@ class LeapmotorApiClient {
     var ultimoCode = -999;
     final appCenter = await _bleAppCenter(vin);
     final urlCenter = bleAppCenterSyncUrl(appCenter);
-    if (urlCenter != null) {
+    if (bleAppCenterEsGateway(urlCenter)) {
+      errores.add('legacy-appcenter saltada: appCenter=gateway ' +
+          Uri.parse(urlCenter!).host);
+    } else if (urlCenter != null) {
       try {
         return await _bleLegacySync('syncBluetoothKeys', vin, urlCenter,
             gateway: false,

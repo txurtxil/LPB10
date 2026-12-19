@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:convert';
 import 'package:lmb10/leapmotor_engine.dart';
 
 void main() {
@@ -137,5 +138,48 @@ void main() {
     expect(bleHostLeapmotor('evil-leapmotor.com'), isFalse);
     expect(bleHostLeapmotor('x.leapmotor.com.evil.com'), isFalse);
     expect(bleHostLeapmotor('example.com'), isFalse);
+  });
+
+  test('beta.52 data string: JSON/base64 a mapa, basura no', () {
+    expect(bleDataStringMap('{"bluetoothKey":{"vin":"V"}}'), isNotNull);
+    final b64 = base64.encode(utf8.encode('{"bluetoothKey":{"vin":"V"}}'));
+    expect(bleDataStringMap(b64)?['bluetoothKey'], isNotNull);
+    expect(bleDataStringMap('no-es-nada!!'), isNull);
+    expect(bleDataStringMap(''), isNull);
+  });
+  test('beta.52 material valido completo o nada', () {
+    final bk = {
+      'vin': 'VINFAKE', 'keyType': 1, 'ecdhPublicKey': 'PEMFAKE',
+      'passwordCard': 'A' * 80, 'plainText': 'PT', 'signResult': 'SR',
+    };
+    expect(bleMaterialValido({'bluetoothKey': bk}), isTrue);
+    expect(bleMaterialValido(bk), isTrue);
+    expect(bleMaterialValido({'bluetoothKey': {...bk, 'passwordCard': 'corta'}}), isFalse);
+    expect(bleMaterialValido({'bluetoothKey': {...bk, 'signResult': ''}}), isFalse);
+    expect(bleMaterialValido({'otra': 'cosa'}), isFalse);
+  });
+  test('beta.52 diag data string sin valores', () {
+    final secreto = base64.encode(utf8.encode('SECRETOFAKE' * 40));
+    final d = bleDataStringDiag(secreto);
+    expect(d, contains('b64=si'));
+    expect(d, contains('kw=ninguna'));
+    expect(d, isNot(contains('SECRETOFAKE')));
+    final dj = bleDataStringDiag('{"bluetoothKey":{"passwordCard":"SECRETOFAKE"}}');
+    expect(dj, contains('json=si'));
+    expect(dj, contains('kw=bluetoothKey/passwordCard'));
+    expect(dj, isNot(contains('SECRETOFAKE')));
+    final body = bleBodyDiag(
+        '{"code":-1,"result":1,"message":"Error occurred","data":"' + secreto + '"}',
+        'application/json');
+    expect(body, contains('data:str('));
+    expect(body, contains('dataStr'));
+    expect(body, isNot(contains('SECRETOFAKE')));
+  });
+  test('beta.52 appCenter=gateway se salta', () {
+    expect(bleAppCenterEsGateway(bleAppCenterSyncUrl(
+        'https://appgateway.leapmotor-international.de')), isTrue);
+    expect(bleAppCenterEsGateway(bleAppCenterSyncUrl(
+        'https://appcenter-eu.leapmotor-international.de')), isFalse);
+    expect(bleAppCenterEsGateway(null), isFalse);
   });
 }
