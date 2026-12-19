@@ -25,6 +25,17 @@ void main() {
         'https://app-gw-global-master.leapmotor-international.de/app/app-global-service/v3/api/dk/combine/syncBluetoothKeys');
     expect(kBleSyncLegacyUrl, contains('bluetoothkey/combine/syncBluetoothKeys'));
   });
+  test('bleLegacySignStr md5[8..24] valores ordenados por clave', () {
+    // md5("12")=c20ad4d76fe97759aa27a0c99bff6710 -> [8..24]
+    expect(bleLegacySignStr({'b': '2', 'a': '1'}), '6fe97759aa27a0c9');
+    expect(bleLegacySignStr({'a': '1', 'b': '2'}), '6fe97759aa27a0c9');
+  });
+  test('bleSyncHelp solo habla de activar con -1 en ambas', () {
+    expect(bleSyncHelp(302000002, -1), contains('302000002'));
+    expect(bleSyncHelp(302000002, -1), isNot(contains('Ambas rutas')));
+    expect(bleSyncHelp(-1, -1), contains('Ambas rutas dan code=-1'));
+    expect(bleSyncHelp(302002003, -1), contains('Trae este error'));
+  });
   test('deriveSessionDeviceId lee user_name[2] del JWT v2 (mate)', () {
     expect(deriveSessionDeviceId('h.eyJ1c2VyX25hbWUiOiAiYSxiLGRldi1saWdhZG8tMTIzLGQifQ.sig', 'fallback'), 'dev-ligado-123');
     expect(deriveSessionDeviceId('sin-puntos', 'fallback'), 'fallback');

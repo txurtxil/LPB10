@@ -1143,6 +1143,36 @@ const String kBleSyncDkUrl =
 const String kBleSyncLegacyUrl =
     'https://appgateway.leapmotor-international.de/carownerservice/v3/api/bluetoothkey/combine/syncBluetoothKeys';
 
+/// signStr legacy (canon Z201 / LeapControl oldSignedParams):
+/// md5 hex de los valores concatenados en orden de clave, recorte [8..24].
+String bleLegacySignStr(Map<String, String> campos) {
+  final claves = campos.keys.toList()..sort();
+  final msg = claves.map((k) => campos[k]!).join();
+  return crypto.md5.convert(utf8.encode(msg)).toString().substring(8, 24);
+}
+
+/// Texto de ayuda del sync BLE segun los codigos reales de cada variante.
+/// 302000002 (dk, msg vacio) no consta en canon ni en codigo abierto:
+/// no es firma (302002002), ni token (302002003/004), que ya pasaron
+/// en commonConfig; es rechazo de negocio del servicio dk para esta
+/// cuenta/dispositivo. Solo con -1 en ambas se sugiere activar la llave.
+String bleSyncHelp(int codeDk, int codeLegacy) {
+  if (codeDk == 302000002) {
+    return ' | code=302000002 en ruta dk: el servidor rechaza la llave '
+        'digital para esta cuenta/dispositivo (no es firma ni token: '
+        'commonConfig ya paso). Abre la app oficial Leapmotor, activa la '
+        'llave Bluetooth/digital de este coche en este movil, vuelve aqui '
+        'y reintenta Obtener de la nube. Si ya estaba activa, trae este '
+        'error completo.';
+  }
+  if (codeDk == -1 && codeLegacy == -1) {
+    return ' | Ambas rutas dan code=-1: activa la llave Bluetooth en la '
+        'app oficial Leapmotor (Ajustes del coche > llave digital/'
+        'Bluetooth) y reintenta.';
+  }
+  return ' | Trae este error completo para seguir el diagnostico.';
+}
+
 class LeapmotorApiClient {
   final IOClient staticClient;
   IOClient? _accountClient;
@@ -1706,15 +1736,40 @@ class LeapmotorApiClient {
                 headers: _v16Headers(params: params, vin: vin),
                 body: jsonEncode(params)));
       } on LeapmotorApiException catch (e) {
-        _bleDiag = _bleDiag + ' | sync dk fallo (' + e.message + '), pruebo ruta legacy';
+        // B) ruta legacy REAL (canon Z201/LeapControl): sesion vieja,
+        // form oldSignedParams (timespan/nonce/deviceID/vin/signStr
+        // md5[8..24], token firma pero no viaja) + headers XFX, con el
+        // cliente TLS de la sesion vieja. Beta.46 mandaba JSON v2 aqui:
+        // eso no era la variante legacy.
+        _bleDiag = _bleDiag + ' | sync dk fallo (' + e.message + '), pruebo legacy sesion vieja';
+        if ((token?.isEmpty ?? true) || _accountClient == null) {
+          throw Exception(e.message + ' || legacy-vieja sin sesion vieja' +
+              bleSyncHelp(e.statusCode, -999));
+        }
+        final form = <String, String>{
+          'timespan': DateTime.now().millisecondsSinceEpoch.toString(),
+          'nonce': (10000 + Random().nextInt(90000)).toString(),
+          'deviceID': deviceId,
+          'vin': vin,
+        };
+        form['signStr'] = bleLegacySignStr({...form, 'token': token!});
         try {
-          return await _bleJson(label, 'legacy-v2 campos=$campos vin4=$vin4',
-              () => _v2AccountClient().post(Uri.parse(kBleSyncLegacyUrl),
-                  headers: _v16Headers(params: params, vin: vin),
-                  body: jsonEncode(params)));
+          return await _bleJson(label, 'legacy-vieja campos=timespan,nonce,deviceID,vin,signStr vin4=$vin4',
+              () => _accountClient!.post(Uri.parse(kBleSyncLegacyUrl),
+                  headers: {
+                    'User-Agent': 'okhttp/4.9.3',
+                    'APPPlatform': 'Android',
+                    'APPVersion': 'V1.16.4-1',
+                    'APPImei': deviceId,
+                    'C-VERSIONS': 'APP',
+                    'XFX-CDN-VRS': 'v4',
+                    'XFX-CDN-CROSS-NODE': token!,
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                  },
+                  body: form));
         } on LeapmotorApiException catch (e2) {
           throw Exception(e.message + ' || ' + e2.message +
-              ' | Si ambas dan code=-1: activa la llave Bluetooth en la app oficial Leapmotor (Ajustes del coche > llave digital/Bluetooth) y reintenta.');
+              bleSyncHelp(e.statusCode, e2.statusCode));
         }
       }
     }
