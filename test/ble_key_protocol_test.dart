@@ -230,6 +230,24 @@ void main() {
     expect(text, endsWith(';56;2.00;08;16;0;0;'));
   });
 
+  test('texto auth accountId v2 largo, no uid corto (beta.62 codigo 9)', () {
+    // uid corto de sesion vieja (len 6 en coche) sustituido por v2 largo
+    expect(BleKeyProtocol.authAccountId('123456', '1234567890123456789'),
+        '1234567890123456789');
+    // stored largo ya bueno se respeta si no hay v2
+    expect(BleKeyProtocol.authAccountId('1234567890123456789', ''),
+        '1234567890123456789');
+    // solo uid corto: vacio, nunca usarlo en silencio
+    expect(BleKeyProtocol.authAccountId('123456', ''), '');
+    expect(BleKeyProtocol.authAccountId('', ''), '');
+    // frame/texto coherente con account largo y plainText vacios [0,1,2]
+    final text = BleKeyProtocol.buildAuthText(
+        epoch: 1700000000, plainText: ';;;0,1;9999999999999;1',
+        accountId: BleKeyProtocol.authAccountId('123456', '1234567890123456789'),
+        deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
+    expect(text, '1700000000;;1234567890123456789;0123456789abcdef0123456789abcdef;0,1;9999999999999;1;56;2.00;08;16;0;0;');
+  });
+
   test('single-flight: segundo Conectar ignorado hasta liberar (beta.61)', () {
     final f = BleSingleFlight();
     expect(f.tryAcquire(), isTrue);

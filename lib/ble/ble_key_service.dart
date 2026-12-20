@@ -66,6 +66,9 @@ class BleKeyService extends ChangeNotifier {
     if (config.accountId.isEmpty || config.deviceId.isEmpty) {
       _set(BleKeyState.idle, 'Faltan accountId/deviceId del certificado'); return;
     }
+    if (config.accountId.trim().length < 10) {
+      _set(BleKeyState.idle, 'accountId corto (uid sesion vieja, len=${config.accountId.trim().length}): pulsa Obtener de la nube para relogin v2 una vez y capturar el accountId largo'); return;
+    }
     if (!_flight.tryAcquire()) { _log('Conectar ignorado: ya hay scan/connect/auth en curso'); return; }
     if (fbp.FlutterBluePlus.isSupported == false) { _set(BleKeyState.idle, 'BLE no soportado'); return; }
     if (await fbp.FlutterBluePlus.adapterState.first != fbp.BluetoothAdapterState.on) {

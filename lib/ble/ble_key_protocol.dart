@@ -381,6 +381,20 @@ class BleKeyProtocol {
   /// hex y BleKeyRuntime lo pasa tal cual). El envoltorio android_<hex>
   /// es solo para la nube dk (beta.56); en el texto auth el coche lo
   /// rechazo con codigo 9 firma/llave no autorizada (beta.60).
+  /// Identidad account para el texto auth: el accountId largo de la
+  /// sesion v2 (el que firmo la dk al emitir signResult, beta.45 lo
+  /// guarda en secure storage), NO el uid corto de la sesion vieja
+  /// que la pantalla rellenaba desde client.userId y persistia en
+  /// ble_acc. En coche beta.61: accountLen=6 y rechazo codigo 9.
+  /// Devuelve '' si solo hay uid corto: el llamante debe pedir
+  /// relogin v2, nunca usar el uid en silencio.
+  static String authAccountId(String stored, String v2AccountId) {
+    bool largo(String v) => v.trim().length >= 10;
+    if (largo(v2AccountId)) return v2AccountId.trim();
+    if (largo(stored)) return stored.trim();
+    return '';
+  }
+
   static String authDeviceId(String deviceId) {
     var d = deviceId.trim();
     if (d.startsWith('android_')) d = d.substring(8);

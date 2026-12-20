@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../car_bt_bridge.dart';
 import '../leapmotor_engine.dart';
 import 'ble_key_provision.dart';
+import 'ble_key_protocol.dart';
 import 'ble_key_service.dart';
 
 class BleKeyScreen extends StatefulWidget {
@@ -51,6 +52,11 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     }
     svc.onReconnectCredential = (cred) => _secure.write(key: 'ble_reconnect', value: cred);
     svc.config.reconnectCredential = await _secure.read(key: 'ble_reconnect') ?? '';
+    // beta.62: ble_acc guardaba el uid corto de la sesion vieja
+    // (accountLen=6, codigo 9 en coche). Manda el accountId v2
+    // largo de secure storage; sin el, queda vacio y Conectar
+    // pide relogin v2 en vez de usar el uid en silencio.
+    final v2acct = await widget.client?.bleV2AccountId() ?? '';
     if (!mounted) return;
     setState(() {
       _mac.text = p.getString(_k[0]) ?? '';
@@ -59,7 +65,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       _card.text = secrets[3] ?? '';
       _sign.text = secrets[4] ?? '';
       _plain.text = secrets[5] ?? '';
-      _acc.text = p.getString(_k[6]) ?? widget.client?.userId ?? '';
+      _acc.text = BleKeyProtocol.authAccountId(p.getString(_k[6]) ?? '', v2acct);
       _dev.text = bleDeviceIdOficial(p.getString(_k[7]) ?? widget.client?.deviceId ?? '');
       _sm2 = p.getBool(_k[8]) ?? false;
       if (_vin.text.isEmpty && widget.vinDefault != null && widget.vinDefault!.isNotEmpty) {
@@ -238,6 +244,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       }
       // commonConfig best-effort: solo MAC/version, no bloquea.
       final meta = await c.getBleMetadataOptional(vin);
+      final v2acct = await c.bleV2AccountId();
       setState(() {
         if (meta != null && meta.mac.isNotEmpty) _mac.text = meta.mac;
         _pub.text = cert!.ecdhPublicKey;
@@ -245,7 +252,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
         _sign.text = cert.signResult;
         _plain.text = cert.plainText;
         _sm2 = cert.keyType == 1;
-        if (_acc.text.isEmpty) _acc.text = c.userId ?? '';
+        _acc.text = BleKeyProtocol.authAccountId(_acc.text, v2acct);
         _dev.text = bleDeviceIdOficial(_dev.text.isEmpty ? c.deviceId : _dev.text);
         _cloudError = meta == null
             ? 'Certificado obtenido; commonConfig no dio MAC (opcional en scan). Diag: ' + c.bleDiag

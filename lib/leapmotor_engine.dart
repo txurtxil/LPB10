@@ -2051,6 +2051,13 @@ class LeapmotorApiClient {
     return ok && devOk;
   }
 
+  /// accountId v2 guardado (beta.45, secure storage) para el texto
+  /// auth BLE. '' si aun no hubo v2login: toca relogin una vez.
+  Future<String> bleV2AccountId() async {
+    await _ensureV2Params();
+    return _v2AccountId ?? '';
+  }
+
   Future<bool> bleV2TokenCaducado() async {
     await _ensureV2Params();
     return bleJwtCaducado(
