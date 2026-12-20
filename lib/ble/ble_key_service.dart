@@ -35,6 +35,9 @@ class BleKeyService extends ChangeNotifier {
   StreamSubscription<List<int>>? _notifSub;
   StreamSubscription<List<fbp.ScanResult>>? _scanSub;
   final _rx = <int>[];
+  Timer? _authTimer;
+  String _lastFrame = 'ninguno';
+  int? _lastRejectCode;
 
   BleKeyService(this.config);
 
@@ -124,6 +127,12 @@ class BleKeyService extends ChangeNotifier {
       _log('auth frame ${frame.length}B minor=${config.protocolMinor} keyType=${config.keyType}');
       for (final c in proto.chunk(frame, 160)) { await ch.write(c.toList(), withoutResponse: false); }
       _set(BleKeyState.authenticating, 'Auth enviada, esperando respuesta del coche...');
+      _authTimer?.cancel();
+      _authTimer = Timer(const Duration(seconds: 15), () {
+        if (state == BleKeyState.authenticating) {
+          _set(BleKeyState.idle, 'Sin respuesta de autenticacion en 15 s (ultimo frame: $_lastFrame)');
+        }
+      });
     } catch (ex) {
       _set(BleKeyState.idle, 'Error autenticacion: $ex');
     }
@@ -169,17 +178,20 @@ class BleKeyService extends ChangeNotifier {
       if (_rx.length < lenOffset + lenSize + len) return;
       final frame = Uint8List.fromList(_rx.sublist(0, lenOffset + lenSize + len));
       _rx.removeRange(0, frame.length);
+      _lastFrame = '0x${type.toRadixString(16)} len=$len';
       _log('frame tipo=0x${type.toRadixString(16)} len=$len');
-      _handleFrame(type, frame.sublist(lenOffset + lenSize));
+      _handleFrame(type, frame);
     }
   }
 
-  void _handleFrame(int type, Uint8List payload) {
+  void _handleFrame(int type, Uint8List frame) {
     if (type == BleFrame.typeEncrypted && session != null) {
+      final payload = frame.sublist(6);
       final plain = _crypt(session!, BleKeyProtocol.decodeBleBase64('respuestaCoche', utf8.decode(payload).trim()), false);
       final text = utf8.decode(plain, allowMalformed: true);
       final parts = text.split(';');
-      if (parts.isNotEmpty && parts[0] == '0') {
+      if (parts.length > 1 && parts[0] == '0' && parts[1].isNotEmpty) {
+        _authTimer?.cancel();
         _set(BleKeyState.ready, 'Autenticada');
       } else if (parts.isNotEmpty && parts[0] == '1' && parts.length > 1) {
         config.reconnectCredential = parts[1];
@@ -190,9 +202,29 @@ class BleKeyService extends ChangeNotifier {
         notifyListeners();
       }
     } else if (type == BleFrame.typeEvent) {
-      final ev = proto.parseEvent(Uint8List.fromList([0xAA, 0xAC] + payload.toList()));
-      if (ev['type'] == 1) { status = 'Rechazada (codigo ${ev['resultCode']})'; notifyListeners(); }
-      if (ev['type'] == 2) { status = ev['trigger'] == 1 ? 'Accion confirmada por el coche' : 'Accion enviada'; notifyListeners(); }
+      final ev = proto.parseEvent(frame);
+      _log('evento 0xac subtipo=${ev['subtype']} payloadLen=${frame.length - 10}');
+      if (ev['type'] == 1) {
+        final code = ev['resultCode']!;
+        final label = BleKeyProtocol.resultCodeLabel(code);
+        if (state == BleKeyState.authenticating || state == BleKeyState.busy) {
+          _authTimer?.cancel();
+          _lastRejectCode = code;
+          _set(BleKeyState.idle, 'Rechazada por el coche (codigo $code: $label)');
+        } else if (_lastRejectCode == code) {
+          _log('evento rechazo duplicado codigo=$code, ignorado');
+        } else {
+          _lastRejectCode = code;
+          status = 'Rechazada (codigo $code: $label)';
+          notifyListeners();
+        }
+      } else if (ev['type'] == 2) {
+        _log('evento accion trigger=${ev['trigger']} action=${ev['action']}');
+        status = ev['trigger'] == 1 ? 'Accion confirmada por el coche' : 'Accion enviada';
+        notifyListeners();
+      } else {
+        _log('evento 0xac subtipo desconocido=${ev['subtype']}, ignorado');
+      }
     }
   }
 
@@ -220,7 +252,7 @@ class BleKeyService extends ChangeNotifier {
   Future<void> unlock() => _sendCommand(BleCommand.unlock);
   Future<void> lock() => _sendCommand(BleCommand.lock);
 
-  void _cleanup() { _notifSub?.cancel(); _scanSub?.cancel(); _rx.clear(); session = null; _activeChar = null; }
+  void _cleanup() { _authTimer?.cancel(); _notifSub?.cancel(); _scanSub?.cancel(); _rx.clear(); session = null; _activeChar = null; }
   Future<void> disconnect() async { await device?.disconnect(); _cleanup(); _set(BleKeyState.idle, 'Desconectado'); }
   @override
   void dispose() { _cleanup(); super.dispose(); }

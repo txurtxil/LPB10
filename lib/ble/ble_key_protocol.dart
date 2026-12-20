@@ -322,13 +322,45 @@ class BleKeyProtocol {
     return '$epoch;${fields.join(';')};56;2.00;08;16;$flags;';
   }
 
+  /// Evento 0xAC (LeapControl BleKeyProtocol.parseEvent): cabecera de
+  /// 10 B, subtipo en frame[5], payload desde frame[10]. Subtipo 1 =
+  /// rechazo, codigo de resultado en el ultimo byte del payload;
+  /// subtipo 2 = accion de cierre (crc8, trigger, action en payload).
+  /// beta.58 reconstruia [AA,AC]+payload perdiendo frame[2..9], asi que
+  /// el subtipo leido era payload[3] y el rechazo nunca se mostraba:
+  /// la app quedaba esperando tras el 0xAC len=16 del coche.
   Map<String, int> parseEvent(Uint8List frame) {
-    if (frame.length < 10) return {'type': -1};
-    final type = frame[5];
-    if (type == 1) return {'type': 1, 'resultCode': frame[frame.length - 1]};
-    if (type == 2 && frame.length >= 13) return {'type': 2, 'crc8': frame[6], 'trigger': frame[7], 'action': frame[8]};
-    return {'type': type};
+    if (frame.length < 10 || frame[0] != 0xAA || frame[1] != BleFrame.typeEvent) {
+      return {'type': -1};
+    }
+    final subtype = frame[5];
+    final payload = frame.sublist(10);
+    if (subtype == 1) {
+      if (payload.isEmpty) return {'type': -1, 'subtype': 1};
+      return {'type': 1, 'subtype': 1, 'resultCode': payload.last};
+    }
+    if (subtype == 2) {
+      if (payload.length < 3) return {'type': -1, 'subtype': 2};
+      return {'type': 2, 'subtype': 2, 'crc8': payload[0], 'trigger': payload[1], 'action': payload[2]};
+    }
+    return {'type': subtype, 'subtype': subtype};
   }
+
+  /// Significado conocido del codigo de resultado 0xAC subtipo 1
+  /// (LeapControl vehicleResultCodeLabel).
+  static String resultCodeLabel(int code) => switch (code) {
+        0 => 'correcto',
+        1 => 'fallo de ejecucion',
+        2 => 'rechazo de seguridad: no esta en P',
+        3 => 'credencial caducada',
+        4 => 'marca de tiempo fuera de ventana/antirreplay',
+        5 => 'proteccion por bateria baja',
+        7 => 'rechazo del coche',
+        8 => 'version de protocolo no coincide',
+        9 => 'llave no autorizada/firma no coincide',
+        16 => 'aviso de bienvenida/espera del coche',
+        _ => 'codigo desconocido',
+      };
 
   static int crc8(Uint8List bytes) {
     var crc = 0;

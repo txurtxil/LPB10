@@ -147,11 +147,25 @@ void main() {
           throwsA(predicate((e) => e.toString().contains('ecdhPublicKey') && e.toString().contains('derLen=100'))));
     });
 
-    test('crc8 y evento de rechazo', () {
+    test('crc8 y evento 0xAC rechazo/accion (frame completo)', () {
       expect(BleKeyProtocol.crc8(Uint8List.fromList([1, 2, 3])), isNonZero);
       final proto = BleKeyProtocol();
-      final frame = Uint8List.fromList([0xAA, 0xAC, 0, 0, 0, 1, 0, 0, 0, 7]);
-      expect(proto.parseEvent(frame), {'type': 1, 'resultCode': 7});
+      // Cabecera 10 B: AA AC + 3 B + subtipo en [5] + len LE4 en [6..9].
+      Uint8List evento(int subtipo, List<int> payload) => Uint8List.fromList(
+          [0xAA, 0xAC, 0, 0, 0, subtipo, payload.length, 0, 0, 0] + payload);
+      // Rechazo como el del coche beta.58: payload 16 B, codigo al final.
+      final rechazo = evento(1, List.filled(15, 0) + [9]);
+      expect(proto.parseEvent(rechazo), {'type': 1, 'subtype': 1, 'resultCode': 9});
+      expect(BleKeyProtocol.resultCodeLabel(9), contains('firma'));
+      expect(BleKeyProtocol.resultCodeLabel(99), 'codigo desconocido');
+      // Accion de cierre: crc8/trigger/action al inicio del payload.
+      expect(proto.parseEvent(evento(2, [0x5A, 1, 1])),
+          {'type': 2, 'subtype': 2, 'crc8': 0x5A, 'trigger': 1, 'action': 1});
+      // Subtipo desconocido y payload vacio no autentican ni rompen.
+      expect(proto.parseEvent(evento(7, [1, 2])), {'type': 7, 'subtype': 7});
+      expect(proto.parseEvent(evento(1, [])), {'type': -1, 'subtype': 1});
+      // Reconstruccion beta.58 ([AA,AC]+payload) ya no se acepta como evento.
+      expect(proto.parseEvent(Uint8List.fromList([0xAA, 0xAC] + List.filled(16, 0)))['type'], isNot(1));
     });
 
     test('parseo provisionamiento nube', () {
