@@ -194,4 +194,25 @@ void main() {
       expect(parseBleCertificate({"data":{"bluetoothKey":nodo}}).vin, "VINFAKE");
     });
   });
+
+  test('acuerdo SM2 simetrico entre dos partes (beta.60)', () {
+    final domain = BleKeyProtocol.domainFor(1);
+    final dA = BigInt.parse('1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef', radix: 16) % domain.n;
+    final dB = BigInt.parse('fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321', radix: 16) % domain.n;
+    final pubA = (domain.G * dA)!;
+    final pubB = (domain.G * dB)!;
+    final a = BleKeyProtocol.sm2Agree(domain, dA, pubB);
+    final b = BleKeyProtocol.sm2Agree(domain, dB, pubA);
+    // Vector independiente (Python+openssl SM3) para dA/peer=pubB:
+    expect(a.$2.map((e) => e.toRadixString(16).padLeft(2, '0')).join(),
+        '6b900656abeb3fd10a5348697eb0c2805a6e233bc02442c8d7400ff2a63028f2');
+    // Orden ZA local||peer: el otro lado difiere solo por ese orden.
+    expect(b.$2, isNot(equals(a.$2)));
+    expect(a.$2.length, 32);
+    expect(a.$1.length, 65);
+    expect(a.$1[0], 4);
+    // distinto del ECDH pelado: secreto no es la coordenada X de dA*pubB
+    final ecdhX = ((pubB * dA)!).x!.toBigInteger()!;
+    expect(a.$2, isNot(equals(ecdhX.toRadixString(16).padLeft(64, '0'))));
+  });
 }

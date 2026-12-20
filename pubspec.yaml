@@ -1,7 +1,7 @@
 name: lmb10
 description: "Leapmotor B10 Client mTLS"
 publish_to: 'none'
-version: 3.60.291-beta.59+2026122007
+version: 3.60.292-beta.60+2026122008
 
 environment:
   sdk: '>=3.2.0 <4.0.0'

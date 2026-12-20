@@ -71,6 +71,16 @@ class BleKeyProtocol {
   Uint8List agree(BleKeyCertificate cert) {
     final domain = domainFor(cert.keyType);
     final carPub = decodePublicKey(cert.ecdhPublicKey, domain);
+    if (cert.keyType == 1) {
+      // Acuerdo de clave SM2 (GB/T 32918.3), no ECDH pelado: LeapControl
+      // BleSm2Crypto.agree. beta.59 mandaba ECDH y el coche rechazaba la
+      // auth con codigo 18 (no consta en LeapControl; encaja con que el
+      // coche no puede descifrar el frame).
+      final d = _randomScalar(domain.n);
+      final r = sm2Agree(domain, d, carPub.Q!);
+      _ownPublicKey = r.$1;
+      return r.$2;
+    }
     final kp = _generateKeyPair(domain);
     final agreement = pc.ECDHBasicAgreement()..init(kp.privateKey);
     final secret = agreement.calculateAgreement(carPub);
@@ -79,6 +89,59 @@ class BleKeyProtocol {
     while (bytes.length < 32) bytes = Uint8List.fromList([0] + bytes.toList());
     _ownPublicKey = encodePublicKey(kp.publicKey);
     return bytes;
+  }
+
+  BigInt _randomScalar(BigInt n) {
+    final rnd = Random.secure();
+    while (true) {
+      final b = Uint8List.fromList(List.generate(32, (_) => rnd.nextInt(256)));
+      final d = _big(b) % (n - BigInt.one) + BigInt.one;
+      if (d > BigInt.zero && d < n) return d;
+    }
+  }
+
+  static BigInt _xBar(BigInt x) =>
+      (x & ((BigInt.one << 127) - BigInt.one)) | (BigInt.one << 127);
+
+  /// ZA SM2 con userId por defecto 1234567812345678 (LeapControl).
+  static Uint8List _sm2Za(pc.ECDomainParameters domain, dynamic point) {
+    final uid = utf8.encode('1234567812345678');
+    final g = domain.G;
+    final material = <int>[
+      (uid.length * 8) >> 8, (uid.length * 8) & 0xFF,
+      ...uid,
+      ..._bigBytes(domain.curve.a!.toBigInteger()!),
+      ..._bigBytes(domain.curve.b!.toBigInteger()!),
+      ..._bigBytes(g.x!.toBigInteger()!),
+      ..._bigBytes(g.y!.toBigInteger()!),
+      ..._bigBytes(point.x!.toBigInteger()!),
+      ..._bigBytes(point.y!.toBigInteger()!),
+    ];
+    return pc.SM3Digest().process(Uint8List.fromList(material));
+  }
+
+  /// Acuerdo SM2: devuelve (clave publica propia 65B, secreto 32B).
+  /// Cada parte usa su punto en ambos roles (protocolo recuperado).
+  static (Uint8List, Uint8List) sm2Agree(
+      pc.ECDomainParameters domain, BigInt d, dynamic peer) {
+    final n = domain.n;
+    final local = (domain.G * d)!;
+    final t = ((_xBar(local.x!.toBigInteger()!) + BigInt.one) * d) % n;
+    final peerFactor = (_xBar(peer.x!.toBigInteger()!) + BigInt.one) % n;
+    final shared = ((peer * peerFactor)! * t)!;
+    if (shared.isInfinity) throw ArgumentError('acuerdo SM2 invalido');
+    final material = <int>[
+      ..._bigBytes(shared.x!.toBigInteger()!),
+      ..._bigBytes(shared.y!.toBigInteger()!),
+      ..._sm2Za(domain, local),
+      ..._sm2Za(domain, peer),
+      0, 0, 0, 1,
+    ];
+    final secret = pc.SM3Digest().process(Uint8List.fromList(material));
+    final pub = Uint8List.fromList([4] +
+        _bigBytes(local.x!.toBigInteger()!) +
+        _bigBytes(local.y!.toBigInteger()!));
+    return (pub, secret);
   }
 
   pc.AsymmetricKeyPair<pc.ECPublicKey, pc.ECPrivateKey> _generateKeyPair(pc.ECDomainParameters domain) {
@@ -359,6 +422,7 @@ class BleKeyProtocol {
         8 => 'version de protocolo no coincide',
         9 => 'llave no autorizada/firma no coincide',
         16 => 'aviso de bienvenida/espera del coche',
+        18 => 'codigo 18 (no consta en LeapControl; en beta.59 con ECDH pelado en vez de acuerdo SM2)',
         _ => 'codigo desconocido',
       };
 
