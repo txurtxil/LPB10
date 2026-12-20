@@ -38,6 +38,7 @@ class BleKeyService extends ChangeNotifier {
   Timer? _authTimer;
   String _lastFrame = 'ninguno';
   int? _lastRejectCode;
+  final BleSingleFlight _flight = BleSingleFlight();
 
   BleKeyService(this.config);
 
@@ -52,7 +53,11 @@ class BleKeyService extends ChangeNotifier {
     if (logLines.length > 80) logLines.removeAt(0);
     CarLogBridge.log(line);
   }
-  void _set(BleKeyState s, String msg) { state = s; status = msg; _log(msg); notifyListeners(); }
+  void _set(BleKeyState s, String msg) {
+    state = s; status = msg; _log(msg);
+    if (s == BleKeyState.idle) _flight.release();
+    notifyListeners();
+  }
 
   Future<void> startScanAndConnect() async {
     if (config.ecdhPublicKey.isEmpty || config.passwordCard.isEmpty || config.signResult.isEmpty || config.plainText.isEmpty) {
@@ -61,19 +66,23 @@ class BleKeyService extends ChangeNotifier {
     if (config.accountId.isEmpty || config.deviceId.isEmpty) {
       _set(BleKeyState.idle, 'Faltan accountId/deviceId del certificado'); return;
     }
+    if (!_flight.tryAcquire()) { _log('Conectar ignorado: ya hay scan/connect/auth en curso'); return; }
     if (fbp.FlutterBluePlus.isSupported == false) { _set(BleKeyState.idle, 'BLE no soportado'); return; }
     if (await fbp.FlutterBluePlus.adapterState.first != fbp.BluetoothAdapterState.on) {
       await fbp.FlutterBluePlus.turnOn();
     }
     _set(BleKeyState.scanning, 'Buscando el coche...');
     final wanted = config.mac.toUpperCase().replaceAll(':', '');
+    var matched = false;
     _scanSub = fbp.FlutterBluePlus.scanResults.listen((results) async {
+      if (matched) return;
       for (final r in results) {
         final id = r.device.remoteId.str.toUpperCase().replaceAll(':', '');
         final match = wanted.isNotEmpty
             ? id == wanted
             : r.advertisementData.serviceUuids.contains(serviceUuid);
         if (match) {
+          matched = true;
           final minor = BleKeyProtocol.advertisedProtocolMinor(r.advertisementData.serviceUuids.map((g) => g.str));
           if (minor != null) { config.protocolMinor = minor; _log('minor anunciado=$minor'); }
           _log('coche visto rssi=${r.rssi} minor=${config.protocolMinor}');
@@ -125,6 +134,10 @@ class BleKeyService extends ChangeNotifier {
       _activeChar = ch;
       final frame = _buildAuthFrame(session!, certificate!, config);
       _log('auth frame ${frame.length}B minor=${config.protocolMinor} keyType=${config.keyType}');
+      final ptFields = config.plainText.split(';');
+      final vacios = [for (var i = 0; i < ptFields.length; i++) if (ptFields[i].isEmpty) i];
+      final devAuth = BleKeyProtocol.authDeviceId(config.deviceId);
+      _log('auth diag campos=${ptFields.length} vacios=$vacios accountLen=${config.accountId.length} devAuthLen=${devAuth.length} devAuthHex=${RegExp(r'^[0-9a-fA-F]+$').hasMatch(devAuth)} signLen=${config.signResult.length} cardLen=${config.passwordCard.length}');
       for (final c in proto.chunk(frame, 160)) { await ch.write(c.toList(), withoutResponse: false); }
       _set(BleKeyState.authenticating, 'Auth enviada, esperando respuesta del coche...');
       _authTimer?.cancel();

@@ -376,11 +376,23 @@ class BleKeyProtocol {
   /// Texto de autenticacion segun LeapControl (perfil legacy):
   /// epoch;plainText con [1]=accountId y [2]=deviceId;calibracion;flags;
   /// Calibracion por defecto 56;2.00;08;16 y flags manuales segun minor.
+  /// Identidad deviceId para el texto auth: hex pelado ligado en el JWT
+  /// (user_name deviceId:<hex>, LeapControl Crypto.jwtDeviceId extrae el
+  /// hex y BleKeyRuntime lo pasa tal cual). El envoltorio android_<hex>
+  /// es solo para la nube dk (beta.56); en el texto auth el coche lo
+  /// rechazo con codigo 9 firma/llave no autorizada (beta.60).
+  static String authDeviceId(String deviceId) {
+    var d = deviceId.trim();
+    if (d.startsWith('android_')) d = d.substring(8);
+    if (d.startsWith('deviceId:')) d = d.substring(9);
+    return d;
+  }
+
   static String buildAuthText({required int epoch, required String plainText, required String accountId, required String deviceId, required int protocolMinor}) {
     final fields = plainText.split(';').toList();
     if (fields.length < 6) throw ArgumentError('plainText incompleto: se esperan >=6 campos, hay ${fields.length}');
     fields[1] = accountId;
-    fields[2] = deviceId;
+    fields[2] = authDeviceId(deviceId);
     final flags = protocolMinor < 9 ? '0;0' : '1;0;0;0';
     return '$epoch;${fields.join(';')};56;2.00;08;16;$flags;';
   }
@@ -442,4 +454,17 @@ extension on BigInt {
     if (hex.length % 2 == 1) hex = '0' + hex;
     return Uint8List.fromList(List.generate(hex.length ~/ 2, (i) => int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16)));
   }
+}
+
+/// Single-flight del camino scan/connect/auth (beta.61): en coche se
+/// solaparon tres Conectando/Autenticando y el rechazo paso de 9 a 18.
+class BleSingleFlight {
+  bool _busy = false;
+  bool get busy => _busy;
+  bool tryAcquire() {
+    if (_busy) return false;
+    _busy = true;
+    return true;
+  }
+  void release() => _busy = false;
 }

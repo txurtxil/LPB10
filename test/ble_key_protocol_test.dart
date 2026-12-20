@@ -215,4 +215,27 @@ void main() {
     final ecdhX = ((pubB * dA)!).x!.toBigInteger()!;
     expect(a.$2, isNot(equals(ecdhX.toRadixString(16).padLeft(64, '0'))));
   });
+
+  test('texto auth deviceId hex pelado, no android_ (beta.61 codigo 9)', () {
+    expect(BleKeyProtocol.authDeviceId('android_0123456789abcdef0123456789abcdef'),
+        '0123456789abcdef0123456789abcdef');
+    expect(BleKeyProtocol.authDeviceId('deviceId:0123456789abcdef0123456789abcdef'),
+        '0123456789abcdef0123456789abcdef');
+    final text = BleKeyProtocol.buildAuthText(
+        epoch: 1700000000, plainText: ';;;0,1;9999999999999;1',
+        accountId: '1234567890123456789',
+        deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
+    expect(text, contains(';1234567890123456789;0123456789abcdef0123456789abcdef;'));
+    expect(text, isNot(contains('android_')));
+    expect(text, endsWith(';56;2.00;08;16;0;0;'));
+  });
+
+  test('single-flight: segundo Conectar ignorado hasta liberar (beta.61)', () {
+    final f = BleSingleFlight();
+    expect(f.tryAcquire(), isTrue);
+    expect(f.tryAcquire(), isFalse);
+    expect(f.tryAcquire(), isFalse);
+    f.release();
+    expect(f.tryAcquire(), isTrue);
+  });
 }
