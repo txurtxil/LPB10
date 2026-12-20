@@ -185,9 +185,19 @@ void main() {
   test('beta.53 deviceId formato oficial android_ (canon Z23/Z35)', () {
     expect(bleDeviceIdOficial('a' * 32), 'android_' + 'a' * 32);
     expect(bleDeviceIdOficial('android_' + 'b' * 32), 'android_' + 'b' * 32);
-    expect(bleDeviceIdOficial('corto'), 'corto');
+    // Beta.56: formato otro de la sesion = deviceId:<32hex>; mismo
+    // hex estable, solo cambia el envoltorio. Sin hex32: sha256
+    // truncado determinista, nunca el valor tal cual.
+    expect(bleDeviceIdOficial('deviceId:' + 'A' * 32), 'android_' + 'a' * 32);
+    expect(bleDeviceIdOficial('deviceId:' + 'a' * 32),
+        bleDeviceIdOficial('a' * 32));
+    expect(bleDeviceIdOficial('corto'),
+        matches(RegExp(r'^android_[0-9a-f]{32}$')));
+    expect(bleDeviceIdOficial('corto'), bleDeviceIdOficial('corto'));
+    expect(bleDeviceIdOficial(''), '');
     expect(bleDeviceIdFormato('android_' + 'a' * 32), 'android_');
     expect(bleDeviceIdFormato('a' * 32), 'hex32');
+    expect(bleDeviceIdFormato('deviceId:' + 'a' * 32), 'deviceId:hex32');
     expect(bleDeviceIdFormato('x'), 'otro');
   });
   test('beta.54 v2login solo host .de, sin fallback .com', () {

@@ -60,7 +60,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       _sign.text = secrets[4] ?? '';
       _plain.text = secrets[5] ?? '';
       _acc.text = p.getString(_k[6]) ?? widget.client?.userId ?? '';
-      _dev.text = p.getString(_k[7]) ?? widget.client?.deviceId ?? '';
+      _dev.text = bleDeviceIdOficial(p.getString(_k[7]) ?? widget.client?.deviceId ?? '');
       _sm2 = p.getBool(_k[8]) ?? false;
       if (_vin.text.isEmpty && widget.vinDefault != null && widget.vinDefault!.isNotEmpty) {
         _vin.text = widget.vinDefault!;
@@ -246,7 +246,7 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
         _plain.text = cert.plainText;
         _sm2 = cert.keyType == 1;
         if (_acc.text.isEmpty) _acc.text = c.userId ?? '';
-        if (_dev.text.isEmpty) _dev.text = c.deviceId;
+        _dev.text = bleDeviceIdOficial(_dev.text.isEmpty ? c.deviceId : _dev.text);
         _cloudError = meta == null
             ? 'Certificado obtenido; commonConfig no dio MAC (opcional en scan). Diag: ' + c.bleDiag
             : '';

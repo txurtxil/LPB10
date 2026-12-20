@@ -1405,14 +1405,46 @@ String bleDataStringDiag(String s) {
 /// LeapControl usa UUID hex sin prefijo, pero la ruta dk es EU.
 String bleDeviceIdOficial(String id) {
   final t = id.trim();
-  if (t.startsWith('android_')) return t;
-  if (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(t)) return 'android_' + t;
-  return t;
+  if (t.isEmpty) return t;
+  // Beta.56: el formato otro de la sesion del owner es
+  // deviceId:<32hex> (prefijo literal de 9 chars + hex32, visto en
+  // pantalla). Beta.53 solo envolvia hex32 pelado, asi que con ese
+  // formato era no-op y la hipotesis android_ nunca se probo.
+  // Derivacion estable: mismo hex de la sesion, solo cambia el
+  // envoltorio a android_<hex> en minusculas. No se crea un
+  // dispositivo nuevo ni cambia el deviceId de la sesion vieja
+  // fuera del provisionamiento BLE/v2login.
+  var resto = t;
+  if (resto.toLowerCase().startsWith('deviceid:')) {
+    resto = resto.substring('deviceId:'.length).trim();
+  }
+  if (resto.toLowerCase().startsWith('android_')) {
+    final hex = resto.substring('android_'.length);
+    if (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(hex)) {
+      return 'android_' + hex.toLowerCase();
+    }
+    resto = hex;
+  }
+  if (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(resto)) {
+    return 'android_' + resto.toLowerCase();
+  }
+  // Sin hex32 aprovechable: receta determinista declarada, sha256
+  // del identificador de sesion truncado a 32 hex. Estable entre
+  // arranques mientras la sesion conserve su deviceId.
+  return 'android_' +
+      crypto.sha256.convert(utf8.encode(t)).toString().substring(0, 32);
 }
 
 /// Solo el formato/origen, nunca el valor, para el diagnostico.
-String bleDeviceIdFormato(String id) =>
-    id.startsWith('android_') ? 'android_' : (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(id.trim()) ? 'hex32' : 'otro');
+String bleDeviceIdFormato(String id) {
+  final t = id.trim();
+  if (t.startsWith('android_')) return 'android_';
+  if (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(t)) return 'hex32';
+  if (RegExp(r'^[dD]evice[iI]d:[0-9a-fA-F]{32}$').hasMatch(t)) {
+    return 'deviceId:hex32';
+  }
+  return 'otro';
+}
 
 /// Nombres de claims de un JWT (header+payload), sin valores:
 /// el data de legacy-gateway es un JWT de traza de 446 chars
@@ -1522,6 +1554,11 @@ class LeapmotorApiClient {
 
   // Guardados tras login/restore para poder exportar la sesión
   String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3, _v2AccessToken, _v2Uid, _v2AccountId, _v2Base64Cert, _v2RefreshToken;
+  // Beta.56: true si el ultimo v2login bueno ya envio deviceId
+  // android_ (aunque el JWT devuelto traiga otro formato). Sin
+  // esto, exigir android_ en el JWT dejaba ready=false para
+  // siempre y nunca se llegaba a probar la dk tras el relogin.
+  bool _v2LoginAndroid = false;
   IOClient? _v2Client;
   String _bleDiag = '';
 
@@ -1866,6 +1903,7 @@ class LeapmotorApiClient {
           _v2Base64Cert = data['base64Cert']?.toString() ?? _v2Base64Cert;
           _v2Client = null;
           _v2KeyCache = null;
+          _v2LoginAndroid = true;
           await _persistV2();
           _bleDiag = 'v2login OK host=' + host +
               ' r2len=' + (_v2r2?.length ?? -1).toString() +
@@ -1899,6 +1937,7 @@ class LeapmotorApiClient {
       if (_v2AccountId != null) await _secureV2.write(key: 'ble_v2acct', value: _v2AccountId);
       if (_v2Base64Cert != null) await _secureV2.write(key: 'ble_v2cert', value: _v2Base64Cert);
       if (_v2RefreshToken != null) await _secureV2.write(key: 'ble_v2refresh', value: _v2RefreshToken);
+      await _secureV2.write(key: 'ble_v2devfmt', value: _v2LoginAndroid ? 'android_' : 'otro');
       final pr = await SharedPreferences.getInstance();
       await pr.remove('ble_v2r2');
       await pr.remove('ble_v2r3');
@@ -1908,7 +1947,7 @@ class LeapmotorApiClient {
   Future<void> _ensureV2Params() async {
     if ((_v2r2?.isNotEmpty ?? false) && (_v2r3?.isNotEmpty ?? false) &&
         (_v2AccessToken?.isNotEmpty ?? false) &&
-        (_v2RefreshToken?.isNotEmpty ?? false)) return;
+        (_v2RefreshToken?.isNotEmpty ?? false) && _v2LoginAndroid) return;
     try {
       _v2r2 ??= await _secureV2.read(key: 'ble_v2r2');
       _v2r3 ??= await _secureV2.read(key: 'ble_v2r3');
@@ -1917,6 +1956,8 @@ class LeapmotorApiClient {
       _v2AccountId ??= await _secureV2.read(key: 'ble_v2acct');
       _v2Base64Cert ??= await _secureV2.read(key: 'ble_v2cert');
       _v2RefreshToken ??= await _secureV2.read(key: 'ble_v2refresh');
+      _v2LoginAndroid = _v2LoginAndroid ||
+          (await _secureV2.read(key: 'ble_v2devfmt')) == 'android_';
       if ((_v2r2?.isEmpty ?? true) || (_v2r3?.isEmpty ?? true)) {
         // Migracion: versiones anteriores guardaban r2/r3 en prefs en claro.
         final pr = await SharedPreferences.getInstance();
@@ -1968,7 +2009,7 @@ class LeapmotorApiClient {
       'timestamp': timestamp,
       // mate session_device_id: el deviceId firmado es el ligado al
       // accessToken v2 (user_name[2] del JWT), no el de la sesion vieja.
-      'deviceId': deriveSessionDeviceId(_v2AccessToken, deviceId),
+      'deviceId': bleDeviceIdOficial(deriveSessionDeviceId(_v2AccessToken, deviceId)),
     };
     final signed = <String, String>{...fields, ...params};
     final sorted = signed.keys.toList()..sort();
@@ -1999,11 +2040,14 @@ class LeapmotorApiClient {
     // para la dk (302000002 en beta.46-52); ready=false fuerza el
     // relogin con formato android_ en la pantalla BLE.
     final devJwt = deriveSessionDeviceId(_v2AccessToken, '');
-    // Beta.55: solo hex32 pelado fuerza relogin. Si el servidor emite
-    // otro formato en el JWT (prueba owner: devJwtFmt=otro), exigir
-    // android_ dejaba ready=false para siempre tras un login bueno.
-    final devOk = bleDeviceIdFormato(devJwt) != 'hex32';
-    _bleDiag = 'ready=' + (ok && devOk).toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString() + ' v2tok=' + ((_v2AccessToken?.isNotEmpty ?? false)).toString() + ' acct=' + ((_v2AccountId?.isNotEmpty ?? false)).toString() + ' cert=' + ((_v2Base64Cert?.isNotEmpty ?? false)).toString() + ' devJwtFmt=' + (devJwt.isEmpty ? 'sin' : bleDeviceIdFormato(devJwt)) + ' devSesionFmt=' + bleDeviceIdFormato(deviceId);
+    // Beta.56: token ligado a formato otro/hex32 no cuenta como
+    // listo para la dk: fuerza relogin una vez con deviceId
+    // android_ de verdad (beta.53 era no-op en formato otro).
+    // Tras ese relogin, _v2LoginAndroid evita el bucle si el JWT
+    // devuelto sigue trayendo el formato del servidor.
+    final devOk =
+        bleDeviceIdFormato(devJwt) == 'android_' || _v2LoginAndroid;
+    _bleDiag = 'ready=' + (ok && devOk).toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString() + ' v2tok=' + ((_v2AccessToken?.isNotEmpty ?? false)).toString() + ' acct=' + ((_v2AccountId?.isNotEmpty ?? false)).toString() + ' cert=' + ((_v2Base64Cert?.isNotEmpty ?? false)).toString() + ' devJwtFmt=' + (devJwt.isEmpty ? 'sin' : bleDeviceIdFormato(devJwt)) + ' devSesionFmt=' + bleDeviceIdFormato(deviceId) + ' devLoginFmt=' + (_v2LoginAndroid ? 'android_' : 'sin');
     return ok && devOk;
   }
 
@@ -2168,9 +2212,10 @@ class LeapmotorApiClient {
   Future<Map<String, dynamic>> _bleLegacySync(
       String label, String vin, String url,
       {required bool gateway, required String variante}) async {
+    final devOficial = bleDeviceIdOficial(deviceId);
     final form = bleLegacyForm(
       vin: vin,
-      deviceID: deviceId,
+      deviceID: devOficial,
       token: token!,
       timespan: DateTime.now().millisecondsSinceEpoch.toString(),
       nonce: bleLegacyNonce(),
@@ -2179,7 +2224,7 @@ class LeapmotorApiClient {
       'User-Agent': 'okhttp/4.9.3',
       'APPPlatform': 'Android',
       'APPVersion': 'V1.16.4-1',
-      'APPImei': deviceId,
+      'APPImei': devOficial,
       'C-VERSIONS': 'APP',
       'XFX-CDN-VRS': 'v4',
       'XFX-CDN-CROSS-NODE': token!,
@@ -2193,7 +2238,7 @@ class LeapmotorApiClient {
     return _bleJson(
         label,
         variante + ' campos=timespan,nonce,deviceID,vin,signStr vin4=' + vin4 +
-            ' dev=sesion-vieja/' + bleDeviceIdFormato(deviceId) + ' appVer=V1.16.4-1',
+            ' dev=sesion-vieja/' + bleDeviceIdFormato(devOficial) + ' appVer=V1.16.4-1',
         () => client.post(Uri.parse(url), headers: headers, body: form));
   }
 
@@ -2207,7 +2252,7 @@ class LeapmotorApiClient {
     final vin4 = vin.length >= 4 ? vin.substring(vin.length - 4) : vin;
     return _bleJson('syncBluetoothKeys',
         'dk-v2 campos=vin vin4=$vin4 dev=jwt-v2/' +
-            bleDeviceIdFormato(deriveSessionDeviceId(_v2AccessToken, deviceId)) +
+            bleDeviceIdFormato(bleDeviceIdOficial(deriveSessionDeviceId(_v2AccessToken, deviceId))) +
             ' appVer=V1.16.4-1',
         () => _v2AccountClient().post(Uri.parse(kBleSyncDkUrl),
             headers: _v16Headers(params: {'vin': vin}, vin: vin),
