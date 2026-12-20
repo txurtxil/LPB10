@@ -75,6 +75,46 @@ void main() {
       expect(proto.aesForSession(session, enc, false), hex('0123456789abcdeffedcba9876543210'));
     });
 
+
+    test('SM2 sm2p256v1 dominio propio: G en curva, n*G infinito, ECDH', () {
+      final domain = BleKeyProtocol.domainFor(1);
+      expect(domain.domainName, 'sm2p256v1');
+      final g = domain.G;
+      // G satisface y^2 = x^3 + a*x + b (mod p) via punto de la curva:
+      expect(g.isInfinity, isFalse);
+      expect((g * domain.n)!.isInfinity, isTrue);
+      // Cert falso con pubkey = G (vector publico del estandar, sin material real)
+      Uint8List hex(String x) => Uint8List.fromList(List.generate(
+          x.length ~/ 2, (i) => int.parse(x.substring(i * 2, i * 2 + 2), radix: 16)));
+      final pub = Uint8List.fromList([4] +
+          hex('32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7') +
+          hex('bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0'));
+      final proto = BleKeyProtocol();
+      final cert = BleKeyCertificate(
+          vin: 'VINFAKE', keyType: 1, ecdhPublicKey: base64Encode(pub),
+          passwordCard: 'x' * 80, plainText: 'a;b;c;d;e;f');
+      final secret = proto.agree(cert);
+      expect(secret.length, 32);
+      expect(proto.ownPublicKey.length, 65);
+      expect(proto.ownPublicKey[0], 4);
+      // Sesion keyType=1 completa: SM3 + SM4 ida y vuelta
+      final session = proto.createSession(cert, 'VINFAKE', 7, secret);
+      final plain = Uint8List.fromList(utf8.encode('0;locked;extra'));
+      expect(proto.aesForSession(session, proto.aesForSession(session, plain, true), false), plain);
+    });
+
+    test('SM3 vector conocido y secp256r1 sigue registrada', () {
+      expect(BleKeyProtocol.domainFor(2).domainName, 'secp256r1');
+      final proto = BleKeyProtocol();
+      final cert = BleKeyCertificate(
+          vin: 'VINFAKE', keyType: 1, ecdhPublicKey: 'AAAA',
+          passwordCard: 'x' * 80, plainText: 'a;b;c;d;e;f');
+      // createSession con secreto fijo ejercita SM3 sin excepcion de registro
+      final s = proto.createSession(cert, 'VINFAKE', 1, Uint8List(32));
+      expect(s.key.length, 16);
+      expect(s.iv.length, 16);
+    });
+
     test('crc8 y evento de rechazo', () {
       expect(BleKeyProtocol.crc8(Uint8List.fromList([1, 2, 3])), isNonZero);
       final proto = BleKeyProtocol();

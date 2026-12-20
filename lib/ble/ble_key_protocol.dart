@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as c;
 import 'package:pointycastle/export.dart' as pc;
+import 'package:pointycastle/ecc/ecc_fp.dart' as fp;
 
 class BleKeyCertificate {
   final String vin;
@@ -47,9 +48,28 @@ class BleKeyProtocol {
   Uint8List _ownPublicKey = Uint8List(65);
   Uint8List get ownPublicKey => _ownPublicKey;
 
+  // pointycastle 4.0.0 no registra sm2p256v1 (RegistryFactoryException en
+  // coche, beta.56): dominio propio con parametros oficiales GB/T 32918
+  // (verificados contra IETF draft COSE SM y kernel Linux crypto/sm2.c).
+  static pc.ECDomainParameters domainFor(int keyType) {
+    if (keyType != 1) return pc.ECDomainParameters('secp256r1');
+    BigInt h(String x) => BigInt.parse(x, radix: 16);
+    final curve = fp.ECCurve(
+      h('fffffffeffffffffffffffffffffffffffffffff00000000ffffffffffffffff'),
+      h('fffffffeffffffffffffffffffffffffffffffff00000000fffffffffffffffc'),
+      h('28e9fa9e9d9f5e344d5a9e4bcf6509a7f39789f515ab8f92ddbcbd414d940e93'),
+    );
+    final g = curve.createPoint(
+      h('32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7'),
+      h('bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0'),
+    );
+    return pc.ECDomainParametersImpl('sm2p256v1', curve, g,
+        h('fffffffeffffffffffffffffffffffff7203df6b21c6052b53bbf40939d54123'),
+        BigInt.one);
+  }
+
   Uint8List agree(BleKeyCertificate cert) {
-    final curveName = cert.keyType == 1 ? 'sm2p256v1' : 'secp256r1';
-    final domain = pc.ECDomainParameters(curveName);
+    final domain = domainFor(cert.keyType);
     final carPub = decodePublicKey(cert.ecdhPublicKey, domain);
     final kp = _generateKeyPair(domain);
     final agreement = pc.ECDHBasicAgreement()..init(kp.privateKey);
