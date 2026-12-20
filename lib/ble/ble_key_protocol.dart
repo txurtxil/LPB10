@@ -9,7 +9,7 @@ import 'package:pointycastle/ecc/ecc_fp.dart' as fp;
 class BleKeyCertificate {
   final String vin;
   final int keyType; // 1 = SM2 (国密), 2 = EC/P-256
-  final String ecdhPublicKey; // base64, 65 bytes sin comprimir (0x04+X+Y)
+  final String ecdhPublicKey; // PEM CERTIFICATE (871 chars canon) o base64 65B 0x04+X+Y
   final String passwordCard; // >=80 chars ASCII
   final String plainText;
   BleKeyCertificate({required this.vin, required this.keyType, required this.ecdhPublicKey, required this.passwordCard, this.plainText = ''});
@@ -86,9 +86,61 @@ class BleKeyProtocol {
     return gen.generateKeyPair();
   }
 
+
+  /// Normaliza material base64/PEM (beta.58: en coche el certificado
+  /// guardado es PEM CERTIFICATE y base64Decode pelado explotaba en el
+  /// caracter 11). Quita cabeceras BEGIN/END, espacios y saltos, acepta
+  /// base64url y relleno ausente. Error con campo y longitud, sin valor.
+  static Uint8List decodeBleBase64(String campo, String valor) {
+    var t = valor.trim();
+    t = t.replaceAll(RegExp(r'-----BEGIN [^-]+-----'), '');
+    t = t.replaceAll(RegExp(r'-----END [^-]+-----'), '');
+    t = t.replaceAll(RegExp(r'\s+'), '').replaceAll('-', '+').replaceAll('_', '/');
+    if (t.isEmpty) {
+      throw ArgumentError('campo $campo vacio (len=${valor.length})');
+    }
+    t += '=' * ((4 - t.length % 4) % 4);
+    try {
+      return base64Decode(t);
+    } on FormatException {
+      throw ArgumentError('campo $campo no es base64/PEM valido (len=${valor.length})');
+    }
+  }
+
+  /// Punto EC sin comprimir desde: 65B pelados, SPKI DER o certificado
+  /// X.509 DER (PEM ya normalizado). En DER el punto vive en un BIT
+  /// STRING 03 42 00 04||X||Y; se valida contra la ecuacion de la curva.
+  static Uint8List extractEcPoint(String campo, Uint8List der, pc.ECDomainParameters domain) {
+    bool enCurva(Uint8List pt) {
+      if (pt.length != 65 || pt[0] != 4) return false;
+      final x = _big(pt.sublist(1, 33)), y = _big(pt.sublist(33, 65));
+      final curve = domain.curve;
+      final q = BigInt.parse(domain.domainName == 'sm2p256v1'
+          ? 'fffffffeffffffffffffffffffffffffffffffff00000000ffffffffffffffff'
+          : 'ffffffff00000001000000000000000000000000ffffffffffffffffffffffff', radix: 16);
+      final lhs = (y * y) % q;
+      final rhs = (x * x * x + curve.a!.toBigInteger()! * x + curve.b!.toBigInteger()!) % q;
+      return lhs == rhs;
+    }
+    if (der.length == 65 && enCurva(der)) return der;
+    for (var i = 0; i + 4 + 65 <= der.length; i++) {
+      if (der[i] == 0x03 && der[i + 1] == 0x42 && der[i + 2] == 0x00 && der[i + 3] == 0x04) {
+        final pt = Uint8List.sublistView(der, i + 3, i + 3 + 65);
+        if (enCurva(pt)) return Uint8List.fromList(pt);
+      }
+    }
+    // Ultimo recurso acotado: cualquier 0x04||X||Y que cumpla la curva.
+    for (var i = 0; i + 65 <= der.length; i++) {
+      if (der[i] == 0x04) {
+        final pt = Uint8List.sublistView(der, i, i + 65);
+        if (enCurva(pt)) return Uint8List.fromList(pt);
+      }
+    }
+    throw ArgumentError('campo $campo sin punto EC valido en la curva (derLen=${der.length})');
+  }
+
   pc.ECPublicKey decodePublicKey(String b64, pc.ECDomainParameters domain) {
-    final bytes = base64Decode(b64);
-    if (bytes.length != 65 || bytes[0] != 4) throw ArgumentError('pubkey BLE invalida (se esperan 65B 0x04...)');
+    final bytes = extractEcPoint('ecdhPublicKey', decodeBleBase64('ecdhPublicKey', b64), domain);
     final x = _big(bytes.sublist(1, 33)), y = _big(bytes.sublist(33, 65));
     return pc.ECPublicKey(domain.curve.createPoint(x, y), domain);
   }
@@ -109,7 +161,7 @@ class BleKeyProtocol {
     final selector = _sessionHash(cert.keyType, Uint8List.fromList(le4(sessionId).toList() + vinRev));
     final offset = ((selector[0] & 0xFF) >> 4) * 5;
     final card = utf8.encode(cert.passwordCard);
-    if (card.length < offset + 5) throw ArgumentError('passwordCard demasiado corto');
+    if (card.length < offset + 5) throw ArgumentError('campo passwordCard demasiado corto (len=${cert.passwordCard.length})');
     final material = Uint8List.fromList(card.sublist(offset, offset + 5).toList() + sharedSecret.toList());
     final digest = _sessionHash(cert.keyType, material);
     final hex = digest.map((e) => e.toRadixString(16).padLeft(2, '0')).join();

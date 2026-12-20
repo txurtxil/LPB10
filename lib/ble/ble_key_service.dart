@@ -134,7 +134,7 @@ class BleKeyService extends ChangeNotifier {
   Uint8List _buildAuthFrame(BleKeySession s, BleKeyCertificate cert, BleKeyConfig cfg) {
     final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final text = utf8.encode(BleKeyProtocol.buildAuthText(epoch: epoch, plainText: cert.plainText, accountId: cfg.accountId, deviceId: cfg.deviceId, protocolMinor: cfg.protocolMinor));
-    final sig = base64Decode(cfg.signResult);
+    final sig = BleKeyProtocol.decodeBleBase64('signResult', cfg.signResult);
     final plain = Uint8List(4 + text.length + sig.length)
       ..buffer.asByteData().setInt32(0, text.length, Endian.little);
     plain.setRange(4, 4 + text.length, text);
@@ -176,7 +176,7 @@ class BleKeyService extends ChangeNotifier {
 
   void _handleFrame(int type, Uint8List payload) {
     if (type == BleFrame.typeEncrypted && session != null) {
-      final plain = _crypt(session!, base64Decode(utf8.decode(payload).trim()), false);
+      final plain = _crypt(session!, BleKeyProtocol.decodeBleBase64('respuestaCoche', utf8.decode(payload).trim()), false);
       final text = utf8.decode(plain, allowMalformed: true);
       final parts = text.split(';');
       if (parts.isNotEmpty && parts[0] == '0') {

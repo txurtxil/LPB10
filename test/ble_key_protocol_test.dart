@@ -115,6 +115,38 @@ void main() {
       expect(s.iv.length, 16);
     });
 
+
+    test('beta.58 PEM CERTIFICATE y base64 con saltos: punto EC extraido', () {
+      final domain = BleKeyProtocol.domainFor(1);
+      Uint8List hex(String x) => Uint8List.fromList(List.generate(
+          x.length ~/ 2, (i) => int.parse(x.substring(i * 2, i * 2 + 2), radix: 16)));
+      final pub = Uint8List.fromList([4] +
+          hex('32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7') +
+          hex('bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0'));
+      // DER sintetico tipo X.509/SPKI: relleno + BIT STRING 03 42 00 + punto + cola
+      final der = Uint8List.fromList([0x30, 0x82, 0x01, 0x00, 0x02, 0x01, 0x02] +
+          [0x03, 0x42, 0x00] + pub.toList() + [0x05, 0x00, 0x04, 0x20] + List.filled(32, 0xAB));
+      final b64 = base64Encode(der);
+      final pem = '-----BEGIN CERTIFICATE-----\n' +
+          RegExp(r'.{1,64}').allMatches(b64).map((m) => m.group(0)).join('\n') +
+          '\n-----END CERTIFICATE-----';
+      final proto = BleKeyProtocol();
+      for (final entrada in [pem, b64, base64Encode(pub), '  ${base64Encode(pub)}\n']) {
+        final cert = BleKeyCertificate(vin: 'VINFAKE', keyType: 1,
+            ecdhPublicKey: entrada, passwordCard: 'x' * 80, plainText: 'a;b;c;d;e;f');
+        expect(proto.agree(cert).length, 32, reason: 'formato len=${entrada.length}');
+      }
+      // signResult con saltos y base64url sin relleno via mismo helper
+      final sig = Uint8List.fromList(List.generate(64, (i) => i));
+      final sigB64 = base64UrlEncode(sig).replaceAll('=', '');
+      expect(BleKeyProtocol.decodeBleBase64('signResult', ' $sigB64\n'), sig);
+      // Corrupto: error con campo y longitud, sin valor
+      expect(() => BleKeyProtocol.decodeBleBase64('signResult', '!!!no-b64!!!'),
+          throwsA(predicate((e) => e.toString().contains('signResult') && e.toString().contains('len=12'))));
+      expect(() => BleKeyProtocol.extractEcPoint('ecdhPublicKey', Uint8List(100), domain),
+          throwsA(predicate((e) => e.toString().contains('ecdhPublicKey') && e.toString().contains('derLen=100'))));
+    });
+
     test('crc8 y evento de rechazo', () {
       expect(BleKeyProtocol.crc8(Uint8List.fromList([1, 2, 3])), isNonZero);
       final proto = BleKeyProtocol();
