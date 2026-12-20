@@ -210,4 +210,11 @@ void main() {
     expect(d, isNot(contains('SECRETOFAKE')));
     expect(bleJwtClaimNames('no-es-jwt'), '');
   });
+  test('beta.55 ayuda 302010108 y email enmascarado', () {
+    expect(bleV2LoginHelp(302010108), contains('rechaza email/contrasena'));
+    expect(bleV2LoginHelp(302010108), contains('NO reintentes en bucle'));
+    expect(bleEmailEnmascarado('  juan.carlos@example.com '), 'j***s@example.com');
+    expect(bleEmailEnmascarado('ab@example.com'), 'a*@example.com');
+    expect(bleEmailEnmascarado(''), '(vacio)');
+  });
 }

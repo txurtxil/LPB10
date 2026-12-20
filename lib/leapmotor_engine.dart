@@ -1138,11 +1138,35 @@ const List<String> kV2LoginHosts = [kV2LoginHost];
 
 /// 302010102 = cuenta no existe EN ESA REGION/host, no credenciales
 /// malas: en beta.53 salio del .com tras fallar el .de en silencio.
-String bleV2LoginHelp(Object? code) => code.toString() == '302010102'
-    ? ' | code=302010102: host/region equivocados para esta cuenta '
+String bleV2LoginHelp(Object? code) {
+  if (code.toString() == '302010102') {
+    return ' | code=302010102: host/region equivocados para esta cuenta '
         '(no es fallo de credenciales); el v2login EU va a '
-        'app-gw-global-master.leapmotor-international.de'
-    : '';
+        'app-gw-global-master.leapmotor-international.de';
+  }
+  if (code.toString() == '302010108') {
+    // Beta.55: auditoria beta.45->54, la peticion v2login es identica
+    // salvo host .de unico y deviceId android_ (no-op si el formato de
+    // sesion es otro). Este codigo es credencial rechazada por el
+    // servidor: verificar con el ojo en el dialogo y en la app oficial.
+    return ' | code=302010108: el servidor rechaza email/contrasena. '
+        'Verifica la contrasena con el ojo del dialogo y que entra en '
+        'la app oficial; NO reintentes en bucle (riesgo de bloqueo), '
+        'un solo intento por pulsacion.';
+  }
+  return '';
+}
+
+/// Email enmascarado para confirmacion visual sin exponerlo entero.
+String bleEmailEnmascarado(String email) {
+  final t = email.trim();
+  final at = t.indexOf('@');
+  if (at <= 0) return t.isEmpty ? '(vacio)' : t[0] + '***';
+  final local = t.substring(0, at);
+  final dom = t.substring(at + 1);
+  final l = local.length <= 2 ? local[0] + '*' : local[0] + '***' + local[local.length - 1];
+  return l + '@' + dom;
+}
 
 /// Ruta oficial EU del certificado BLE (canon Z19/Z23/Z35, captura de la
 /// app oficial): host GLOBAL + servicePath /app/app-global-service +
@@ -1975,7 +1999,10 @@ class LeapmotorApiClient {
     // para la dk (302000002 en beta.46-52); ready=false fuerza el
     // relogin con formato android_ en la pantalla BLE.
     final devJwt = deriveSessionDeviceId(_v2AccessToken, '');
-    final devOk = devJwt.startsWith('android_');
+    // Beta.55: solo hex32 pelado fuerza relogin. Si el servidor emite
+    // otro formato en el JWT (prueba owner: devJwtFmt=otro), exigir
+    // android_ dejaba ready=false para siempre tras un login bueno.
+    final devOk = bleDeviceIdFormato(devJwt) != 'hex32';
     _bleDiag = 'ready=' + (ok && devOk).toString() + ' r2len=' + (_v2r2?.length ?? -1).toString() + ' r3len=' + (_v2r3?.length ?? -1).toString() + ' v2tok=' + ((_v2AccessToken?.isNotEmpty ?? false)).toString() + ' acct=' + ((_v2AccountId?.isNotEmpty ?? false)).toString() + ' cert=' + ((_v2Base64Cert?.isNotEmpty ?? false)).toString() + ' devJwtFmt=' + (devJwt.isEmpty ? 'sin' : bleDeviceIdFormato(devJwt)) + ' devSesionFmt=' + bleDeviceIdFormato(deviceId);
     return ok && devOk;
   }
@@ -1988,7 +2015,7 @@ class LeapmotorApiClient {
 
   /// Captura signParam.r2/r3 via login v2 con las credenciales dadas. Devuelve el diag.
   Future<String> captureV2SignParam(String email, String password) async {
-    _bleDiag = _bleDiag + ' | capture(' + email.length.toString() + ')';
+    _bleDiag = _bleDiag + ' | capture(' + email.length.toString() + ') pwLen=' + password.length.toString() + ' email=' + bleEmailEnmascarado(email);
     await _fetchSignParamV2(email, password);
     _bleDiag = _bleDiag + ' | done r2len=' + (_v2r2?.length ?? -1).toString();
     return _bleDiag;

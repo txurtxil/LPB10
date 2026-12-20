@@ -112,18 +112,52 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
   Future<(String, String)?> _askCredentials() async {
     final em = TextEditingController();
     final pw = TextEditingController();
+    var verPw = false;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Captura sesion v2 (signParam + cert)'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: em, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email Leapmotor')),
-          TextField(controller: pw, obscureText: true, decoration: const InputDecoration(labelText: 'Contrasena')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Capturar')),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Captura sesion v2 (signParam + cert)'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: em,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.none,
+              onChanged: (_) => setLocal(() {}),
+              decoration: InputDecoration(
+                labelText: 'Email Leapmotor',
+                helperText: em.text.trim().isEmpty
+                    ? null
+                    : 'Se enviara: ' + bleEmailEnmascarado(em.text),
+              ),
+            ),
+            TextField(
+              controller: pw,
+              obscureText: !verPw,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.none,
+              onChanged: (_) => setLocal(() {}),
+              decoration: InputDecoration(
+                labelText: 'Contrasena',
+                helperText: pw.text.isEmpty
+                    ? 'Un solo intento: no reintentes en bucle'
+                    : 'Longitud: ' + pw.text.length.toString() + ' caracteres',
+                suffixIcon: IconButton(
+                  icon: Icon(verPw ? Icons.visibility_off : Icons.visibility),
+                  tooltip: verPw ? 'Ocultar contrasena' : 'Mostrar contrasena',
+                  onPressed: () => setLocal(() => verPw = !verPw),
+                ),
+              ),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Capturar')),
+          ],
+        ),
       ),
     );
     if (ok != true) return null;
