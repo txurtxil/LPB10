@@ -213,6 +213,19 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
           }
         }
       }
+      // Beta.63: legacy puede provisionar sin v2login y entonces el
+      // accountId largo nunca se captura (campo vacio tras 11
+      // Obtener). Si falta, un solo Obtener pide credenciales para
+      // capturarlo aunque ya haya certificado.
+      if (cert != null &&
+          BleKeyProtocol.authAccountId(_acc.text, await c.bleV2AccountId()).isEmpty) {
+        if (mounted) setState(() => _cloudBusy = false);
+        final creds = await _askCredentials();
+        if (creds != null) {
+          setState(() => _cloudBusy = true);
+          await c.captureV2SignParam(creds.$1, creds.$2);
+        }
+      }
       // Credenciales una sola vez y solo si nada provisiono: relogin
       // v2 y reintento dk una vez. Cancelar deja el error completo.
       if (cert == null) {

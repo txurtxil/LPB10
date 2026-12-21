@@ -251,6 +251,34 @@ String deriveSessionDeviceId(String? token, String fallbackDeviceId) {
   return fallbackDeviceId;
 }
 
+/// accountId largo desde claims del JWT v2, sin login nuevo:
+/// claims directos o user_name "accountId:<v>,...,deviceID:...".
+/// Solo valores largos (>=10): el uid corto no vale para auth BLE.
+String deriveJwtAccountId(String? token) {
+  if (token == null || token.isEmpty) return '';
+  try {
+    final parts = token.split('.');
+    if (parts.length < 2) return '';
+    var b = parts[1];
+    b += '=' * ((4 - b.length % 4) % 4);
+    final payload = json.decode(utf8.decode(base64Url.decode(b)));
+    if (payload is! Map) return '';
+    for (final k in const ['accountId', 'account_id', 'userId', 'user_id', 'id', 'sub']) {
+      final v = payload[k]?.toString().trim() ?? '';
+      if (v.length >= 10) return v;
+    }
+    final un = (payload['user_name'] ?? '').toString();
+    for (final seg in un.split(',')) {
+      final t = seg.trim();
+      if (t.toLowerCase().startsWith('accountid:')) {
+        final v = t.substring('accountId:'.length).trim();
+        if (v.length >= 10) return v;
+      }
+    }
+  } catch (_) {}
+  return '';
+}
+
 (String, String) deriveOperpwdKeyIv(String? token) {
   if (token == null || token.length < 64) {
     return (kOperpwdAesKey, kOperpwdAesIv);
@@ -1899,7 +1927,10 @@ class LeapmotorApiClient {
           _v2Uid = data['uid']?.toString() ?? _v2Uid;
           // mate: header userId = accountId (NO uid) y el TLS autenticado
           // presenta el cert de cuenta de ESTA sesion v2 (base64Cert).
-          _v2AccountId = data['accountId']?.toString() ?? _v2AccountId;
+          _v2AccountId = data['accountId']?.toString() ??
+              (deriveJwtAccountId(_v2AccessToken).isEmpty
+                  ? _v2AccountId
+                  : deriveJwtAccountId(_v2AccessToken));
           _v2Base64Cert = data['base64Cert']?.toString() ?? _v2Base64Cert;
           _v2Client = null;
           _v2KeyCache = null;
@@ -1934,7 +1965,7 @@ class LeapmotorApiClient {
       if (_v2r3 != null) await _secureV2.write(key: 'ble_v2r3', value: _v2r3);
       if (_v2AccessToken != null) await _secureV2.write(key: 'ble_v2token', value: _v2AccessToken);
       if (_v2Uid != null) await _secureV2.write(key: 'ble_v2uid', value: _v2Uid);
-      if (_v2AccountId != null) await _secureV2.write(key: 'ble_v2acct', value: _v2AccountId);
+      if ((_v2AccountId?.isNotEmpty ?? false)) await _secureV2.write(key: 'ble_v2acct', value: _v2AccountId);
       if (_v2Base64Cert != null) await _secureV2.write(key: 'ble_v2cert', value: _v2Base64Cert);
       if (_v2RefreshToken != null) await _secureV2.write(key: 'ble_v2refresh', value: _v2RefreshToken);
       await _secureV2.write(key: 'ble_v2devfmt', value: _v2LoginAndroid ? 'android_' : 'otro');
@@ -1947,6 +1978,8 @@ class LeapmotorApiClient {
   Future<void> _ensureV2Params() async {
     if ((_v2r2?.isNotEmpty ?? false) && (_v2r3?.isNotEmpty ?? false) &&
         (_v2AccessToken?.isNotEmpty ?? false) &&
+        (_v2AccountId?.isNotEmpty ?? false) &&
+        (_v2Base64Cert?.isNotEmpty ?? false) &&
         (_v2RefreshToken?.isNotEmpty ?? false) && _v2LoginAndroid) return;
     try {
       _v2r2 ??= await _secureV2.read(key: 'ble_v2r2');
@@ -1964,6 +1997,13 @@ class LeapmotorApiClient {
         _v2r2 ??= pr.getString('ble_v2r2');
         _v2r3 ??= pr.getString('ble_v2r3');
         if ((_v2r2?.isNotEmpty ?? false) && (_v2r3?.isNotEmpty ?? false)) {
+          await _persistV2();
+        }
+      }
+      if ((_v2AccountId?.isEmpty ?? true)) {
+        final jwtAcct = deriveJwtAccountId(_v2AccessToken);
+        if (jwtAcct.isNotEmpty) {
+          _v2AccountId = jwtAcct;
           await _persistV2();
         }
       }

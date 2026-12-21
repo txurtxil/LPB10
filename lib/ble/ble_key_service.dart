@@ -48,7 +48,13 @@ class BleKeyService extends ChangeNotifier {
   final List<String> logLines = [];
   void Function(String credential)? onReconnectCredential;
   void _log(String msg) {
-    final line = 'BLE $msg';
+    // MAC enmascarada en origen y dedupe de lineas consecutivas:
+    // el usuario pega el log entero y el mismo error no va 11 veces.
+    final masked = msg.replaceAllMapped(
+        RegExp(r'\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b|\b[0-9A-Fa-f]{12}\b'),
+        (m) => 'MAC-***' + m.group(0)!.substring(m.group(0)!.length - 2));
+    final line = 'BLE $masked';
+    if (logLines.isNotEmpty && logLines.last == line) return;
     logLines.add(line);
     if (logLines.length > 80) logLines.removeAt(0);
     CarLogBridge.log(line);

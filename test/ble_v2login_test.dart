@@ -227,4 +227,11 @@ void main() {
     expect(bleEmailEnmascarado('ab@example.com'), 'a*@example.com');
     expect(bleEmailEnmascarado(''), '(vacio)');
   });
+
+  test("deriveJwtAccountId largo de claims/user_name, uid corto no", () {
+    expect(deriveJwtAccountId("h.eyJhY2NvdW50SWQiOiAiMTIzNDU2Nzg5MDEyMzQ1Njc4OSJ9.sig"), "1234567890123456789");
+    expect(deriveJwtAccountId("h.eyJ1c2VyX25hbWUiOiAiYWNjb3VudElkOjEyMzQ1Njc4OTAxMjM0NTY3ODksMSxkZXZpY2VJRDphbmRyb2lkX3gscGFzc3dvcmQ6In0.sig"), "1234567890123456789");
+    expect(deriveJwtAccountId("h.eyJ1c2VyX25hbWUiOiAiYWNjb3VudElkOjExMTAyNSwxLGRldmljZUlEOngifQ.sig"), "");
+    expect(deriveJwtAccountId(null), "");
+  });
 }
