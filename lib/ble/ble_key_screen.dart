@@ -282,6 +282,15 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       // commonConfig best-effort: solo MAC/version, no bloquea.
       final meta = await c.getBleMetadataOptional(vin);
       final v2acct = await c.bleV2AccountId();
+      final incoherente = BleKeyProtocol.bleSetIncoherente(
+          ecdhPublicKey: cert.ecdhPublicKey, keyType: cert.keyType,
+          passwordCard: cert.passwordCard, plainText: cert.plainText,
+          signResult: cert.signResult);
+      if (incoherente.isNotEmpty) {
+        setState(() => _cloudError =
+            'Set de la nube incoherente en $incoherente: se conserva el material guardado, no se sobrescribe. Diag: ' + c.bleDiag);
+        return;
+      }
       setState(() {
         if (meta != null && meta.mac.isNotEmpty) _mac.text = meta.mac;
         _pub.text = cert!.ecdhPublicKey;

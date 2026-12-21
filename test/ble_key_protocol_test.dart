@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lmb10/ble/ble_key_protocol.dart';
+import 'package:pointycastle/export.dart' as pc;
 import 'package:lmb10/ble/ble_key_provision.dart';
 
 void main() {
@@ -216,18 +217,37 @@ void main() {
     expect(a.$2, isNot(equals(ecdhX.toRadixString(16).padLeft(64, '0'))));
   });
 
-  test('texto auth deviceId hex pelado, no android_ (beta.61 codigo 9)', () {
+  test('texto auth deviceId android_ provisionado dk (beta.67 codigo 9)', () {
     expect(BleKeyProtocol.authDeviceId('android_0123456789abcdef0123456789abcdef'),
-        '0123456789abcdef0123456789abcdef');
+        'android_0123456789abcdef0123456789abcdef');
     expect(BleKeyProtocol.authDeviceId('deviceId:0123456789abcdef0123456789abcdef'),
-        '0123456789abcdef0123456789abcdef');
+        'android_0123456789abcdef0123456789abcdef');
+    expect(BleKeyProtocol.authDeviceId('0123456789abcdef0123456789abcdef'),
+        'android_0123456789abcdef0123456789abcdef');
     final text = BleKeyProtocol.buildAuthText(
         epoch: 1700000000, plainText: ';;;0,1;9999999999999;1',
         accountId: '1234567890123456789',
         deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
-    expect(text, contains(';1234567890123456789;0123456789abcdef0123456789abcdef;'));
-    expect(text, isNot(contains('android_')));
+    expect(text, contains(';1234567890123456789;android_0123456789abcdef0123456789abcdef;'));
     expect(text, endsWith(';56;2.00;08;16;0;0;'));
+  });
+
+  test('set provisionado coherente o campo que falla (beta.67)', () {
+    final proto = BleKeyProtocol();
+    final domain = BleKeyProtocol.domainFor(1);
+    final pub = BleKeyProtocol.encodePublicKey(
+        pc.ECPublicKey(domain.G, domain));
+    String set({String sign = '', String card = '', String plain = ';;;0,1;9999999999999;1'}) =>
+        BleKeyProtocol.bleSetIncoherente(
+            ecdhPublicKey: base64Encode(pub), keyType: 1,
+            passwordCard: card.isEmpty ? 'A' * 80 : card,
+            plainText: plain,
+            signResult: sign.isEmpty ? base64Encode(Uint8List(64)) : sign);
+    expect(set(), '');
+    expect(set(sign: base64Encode(Uint8List(32))), 'signResult');
+    expect(set(card: 'corta'), 'passwordCard');
+    expect(set(plain: 'a;b'), 'plainText');
+    expect(proto, isNotNull);
   });
 
   test('texto auth accountId v2 largo, no uid corto (beta.62 codigo 9)', () {
@@ -245,7 +265,7 @@ void main() {
         epoch: 1700000000, plainText: ';;;0,1;9999999999999;1',
         accountId: BleKeyProtocol.authAccountId('123456', '1234567890123456789'),
         deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
-    expect(text, '1700000000;;1234567890123456789;0123456789abcdef0123456789abcdef;0,1;9999999999999;1;56;2.00;08;16;0;0;');
+    expect(text, '1700000000;;1234567890123456789;android_0123456789abcdef0123456789abcdef;0,1;9999999999999;1;56;2.00;08;16;0;0;');
   });
 
   test('single-flight: segundo Conectar ignorado hasta liberar (beta.61)', () {

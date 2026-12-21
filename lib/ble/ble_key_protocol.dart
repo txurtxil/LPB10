@@ -376,11 +376,14 @@ class BleKeyProtocol {
   /// Texto de autenticacion segun LeapControl (perfil legacy):
   /// epoch;plainText con [1]=accountId y [2]=deviceId;calibracion;flags;
   /// Calibracion por defecto 56;2.00;08;16 y flags manuales segun minor.
-  /// Identidad deviceId para el texto auth: hex pelado ligado en el JWT
-  /// (user_name deviceId:<hex>, LeapControl Crypto.jwtDeviceId extrae el
-  /// hex y BleKeyRuntime lo pasa tal cual). El envoltorio android_<hex>
-  /// es solo para la nube dk (beta.56); en el texto auth el coche lo
-  /// rechazo con codigo 9 firma/llave no autorizada (beta.60).
+  /// Identidad deviceId para el texto auth (beta.67): la misma con la
+  /// que la dk emitio signResult, android_<hex> oficial EU (beta.56).
+  /// LeapControl CN provisiona y autentica con hex32 pelado, coherente
+  /// en ambas capas; nosotros provisionamos android_ y desde beta.61
+  /// autenticabamos con hex pelado: el signResult no casa con el texto
+  /// y el coche rechaza codigo 9. Combinaciones ya probadas en coche:
+  /// corto+android_ (beta.60), corto+hex (beta.61), uid largo+hex
+  /// (beta.66), todas codigo 9; queda uid largo+android_.
   /// Identidad account para el texto auth: el accountId largo de la
   /// sesion v2 (el que firmo la dk al emitir signResult, beta.45 lo
   /// guarda en secure storage), NO el uid corto de la sesion vieja
@@ -397,9 +400,25 @@ class BleKeyProtocol {
 
   static String authDeviceId(String deviceId) {
     var d = deviceId.trim();
-    if (d.startsWith('android_')) d = d.substring(8);
-    if (d.startsWith('deviceId:')) d = d.substring(9);
+    if (d.startsWith('deviceId:')) d = 'android_' + d.substring(9);
+    if (RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(d)) d = 'android_' + d;
     return d;
+  }
+
+  /// Coherencia del set provisionado antes de sobrescribir el guardado
+  /// (beta.67): signResult decodifica a firma SM2/EC de 64 B,
+  /// passwordCard >=80 ASCII, plainText 6 campos, ecdh con punto en
+  /// curva. Devuelve '' si coherente o el campo que falla, sin valores.
+  static String bleSetIncoherente({required String ecdhPublicKey, required int keyType, required String passwordCard, required String plainText, required String signResult}) {
+    try {
+      if (decodeBleBase64('signResult', signResult).length != 64) return 'signResult';
+    } catch (_) { return 'signResult'; }
+    if (passwordCard.length < 80 || passwordCard.codeUnits.any((u) => u > 127)) return 'passwordCard';
+    if (plainText.split(';').length < 6) return 'plainText';
+    try {
+      extractEcPoint('ecdhPublicKey', decodeBleBase64('ecdhPublicKey', ecdhPublicKey), domainFor(keyType));
+    } catch (_) { return 'ecdhPublicKey'; }
+    return '';
   }
 
   static String buildAuthText({required int epoch, required String plainText, required String accountId, required String deviceId, required int protocolMinor}) {

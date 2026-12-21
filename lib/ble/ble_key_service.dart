@@ -146,7 +146,8 @@ class BleKeyService extends ChangeNotifier {
       final ptFields = config.plainText.split(';');
       final vacios = [for (var i = 0; i < ptFields.length; i++) if (ptFields[i].isEmpty) i];
       final devAuth = BleKeyProtocol.authDeviceId(config.deviceId);
-      _log('auth diag campos=${ptFields.length} vacios=$vacios accountLen=${config.accountId.length} devAuthLen=${devAuth.length} devAuthHex=${RegExp(r'^[0-9a-fA-F]+$').hasMatch(devAuth)} signLen=${config.signResult.length} cardLen=${config.passwordCard.length}');
+      final matchMask = (ptFields.length > 1 && ptFields[1] == config.accountId ? 1 : 0) | (ptFields.length > 2 && ptFields[2] == devAuth ? 2 : 0);
+      _log('auth diag campos=${ptFields.length} vacios=$vacios lens=${ptFields.map((f) => f.length).toList()} matchMask=$matchMask accountLen=${config.accountId.length} devAuthLen=${devAuth.length} devAuthAndroid=${devAuth.startsWith('android_')} signLen=${config.signResult.length} signBytes=${BleKeyProtocol.decodeBleBase64('signResult', config.signResult).length} cardLen=${config.passwordCard.length}');
       for (final c in proto.chunk(frame, 160)) { await ch.write(c.toList(), withoutResponse: false); }
       _set(BleKeyState.authenticating, 'Auth enviada, esperando respuesta del coche...');
       _authTimer?.cancel();
