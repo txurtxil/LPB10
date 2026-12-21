@@ -49,7 +49,7 @@ void main() {
         deviceId: 'DEV',
         protocolMinor: 8,
       );
-      expect(text, '1700000000;a;ACC;DEV;d;e;f;56;2.00;08;16;1;0;1;1;');
+      expect(text, '1700000000;a;ACC;DEV;d;e;f;56;2.00;08;16;1;0;');
       final text9 = BleKeyProtocol.buildAuthText(
         epoch: 1,
         plainText: 'a;b;c;d;e;f',
@@ -174,7 +174,11 @@ void main() {
       // Rechazo como el del coche beta.58: payload 16 B, codigo al final.
       final rechazo = evento(1, List.filled(15, 0) + [9]);
       expect(proto.parseEvent(rechazo), {'type': 1, 'subtype': 1, 'resultCode': 9});
-      expect(BleKeyProtocol.resultCodeLabel(9), contains('firma'));
+      expect(BleKeyProtocol.resultCodeLabel(1), contains('timestamp'));
+      expect(BleKeyProtocol.resultCodeLabel(2), contains('firma'));
+      expect(BleKeyProtocol.resultCodeLabel(9), contains('parseo'));
+      expect(BleKeyProtocol.authFlagsFor(8), '1;0');
+      expect(BleKeyProtocol.authFlagsFor(9), '1;0;1;1');
       expect(BleKeyProtocol.resultCodeLabel(99), 'codigo desconocido');
       // Accion de cierre: crc8/trigger/action al inicio del payload.
       expect(proto.parseEvent(evento(2, [0x5A, 1, 1])),
@@ -246,7 +250,7 @@ void main() {
         accountId: '1234567890123456789',
         deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
     expect(text, contains(';1234567890123456789;android_0123456789abcdef0123456789abcdef;'));
-    expect(text, endsWith(';56;2.00;08;16;1;0;1;1;'));
+    expect(text, endsWith(';56;2.00;08;16;1;0;'));
   });
 
   test('set provisionado coherente o campo que falla (beta.67)', () {
@@ -282,7 +286,7 @@ void main() {
         epoch: 1700000000, plainText: ';;;0,1;9999999999999;1',
         accountId: BleKeyProtocol.authAccountId('123456', '1234567890123456789'),
         deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
-    expect(text, '1700000000;;1234567890123456789;android_0123456789abcdef0123456789abcdef;0,1;9999999999999;1;56;2.00;08;16;1;0;1;1;');
+    expect(text, '1700000000;;1234567890123456789;android_0123456789abcdef0123456789abcdef;0,1;9999999999999;1;56;2.00;08;16;1;0;');
   });
 
   test('single-flight: segundo Conectar ignorado hasta liberar (beta.61)', () {

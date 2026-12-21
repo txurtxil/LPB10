@@ -189,7 +189,9 @@ class BleKeyService extends ChangeNotifier {
       }
     }
     if (ch == null) { _set(BleKeyState.idle, 'Servicio BLE no encontrado en ${BleKeyProtocol.maskMac(d.remoteId.str)}'); await d.disconnect(); return; }
-    await ch.setNotifyValue(true);
+    _log('gatt mtu=${d.mtuNow} servicios=${services.length} props write=${ch.properties.write} writeNoResp=${ch.properties.writeWithoutResponse} notify=${ch.properties.notify} indicate=${ch.properties.indicate}');
+    final notifyOk = await ch.setNotifyValue(true);
+    _log('gatt notify CCCD ok=$notifyOk');
     _notifSub = ch.onValueReceived.listen(_onData);
     await _authenticate(ch);
   }
@@ -208,8 +210,10 @@ class BleKeyService extends ChangeNotifier {
       final vacios = [for (var i = 0; i < ptFields.length; i++) if (ptFields[i].isEmpty) i];
       final devAuth = BleKeyProtocol.authDeviceId(config.deviceId);
       final matchMask = (ptFields.length > 1 && ptFields[1] == config.accountId ? 1 : 0) | (ptFields.length > 2 && ptFields[2] == devAuth ? 2 : 0);
-      _log('auth diag campos=${ptFields.length} vacios=$vacios lens=${ptFields.map((f) => f.length).toList()} matchMask=$matchMask accountLen=${config.accountId.length} devAuthLen=${devAuth.length} devAuthAndroid=${devAuth.startsWith('android_')} signLen=${config.signResult.length} signBytes=${BleKeyProtocol.decodeBleBase64('signResult', config.signResult).length} cardLen=${config.passwordCard.length} flags=${BleKeyProtocol.authFlags}');
-      for (final c in proto.chunk(frame, 160)) { await ch.write(c.toList(), withoutResponse: false); }
+      _log('auth diag campos=${ptFields.length} vacios=$vacios lens=${ptFields.map((f) => f.length).toList()} matchMask=$matchMask accountLen=${config.accountId.length} devAuthLen=${devAuth.length} devAuthAndroid=${devAuth.startsWith('android_')} signLen=${config.signResult.length} signBytes=${BleKeyProtocol.decodeBleBase64('signResult', config.signResult).length} cardLen=${config.passwordCard.length} flags=${BleKeyProtocol.authFlagsFor(config.protocolMinor)} epoch=${DateTime.now().millisecondsSinceEpoch ~/ 1000} pt4deltaDias=${ptFields.length > 4 ? ((int.tryParse(ptFields[4]) ?? 0) ~/ 1000 - DateTime.now().millisecondsSinceEpoch ~/ 1000) ~/ 86400 : -1}');
+      final chunks = proto.chunk(frame, 160);
+      _log('gatt tx auth chunks=${chunks.length} tamanos=${chunks.map((c) => c.length).toList()} writeConRespuesta=true');
+      for (final c in chunks) { await ch.write(c.toList(), withoutResponse: false); }
       _set(BleKeyState.authenticating, 'Auth enviada, esperando respuesta del coche...');
       _authTimer?.cancel();
       _authTimer = Timer(const Duration(seconds: 15), () {

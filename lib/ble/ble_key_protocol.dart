@@ -455,15 +455,22 @@ class BleKeyProtocol {
     return '';
   }
 
-  /// Flags auth beta.69 (yipao/LeapMore, canon Z243).
-  static const String authFlags = '1;0;1;1';
+  /// Flags auth por minor (beta.70): la tabla oficial iOS 1.22.66 en
+  /// yipao y lingpaozhikong mandan 2 switches si minor<9
+  /// (legacyPassive=enabled&&autoUnlock, autoLock) y 4 si minor>=9
+  /// (+autoUnlock, +isSupportBtn). Beta.68 minor8 con 0;0 dio codigo 9
+  /// (error parseo parametros) y beta.69 con 1;0;1;1 dio codigo 1
+  /// (validacion timestamp): el coche minor8 no espera los 2 campos
+  /// extra de 1.9. Hipotesis beta.70: 1;0 en minor8.
+  static String authFlagsFor(int protocolMinor) =>
+      protocolMinor < 9 ? '1;0' : '1;0;1;1';
 
   static String buildAuthText({required int epoch, required String plainText, required String accountId, required String deviceId, required int protocolMinor}) {
     final fields = plainText.split(';').toList();
     if (fields.length < 6) throw ArgumentError('plainText incompleto: se esperan >=6 campos, hay ${fields.length}');
     fields[1] = accountId;
     fields[2] = authDeviceId(deviceId);
-    return '$epoch;${fields.join(';')};56;2.00;08;16;$authFlags;';
+    return '$epoch;${fields.join(';')};56;2.00;08;16;${authFlagsFor(protocolMinor)};';
   }
 
   /// Evento 0xAC (LeapControl BleKeyProtocol.parseEvent): cabecera de
@@ -490,20 +497,30 @@ class BleKeyProtocol {
     return {'type': subtype, 'subtype': subtype};
   }
 
-  /// Significado conocido del codigo de resultado 0xAC subtipo 1
-  /// (LeapControl vehicleResultCodeLabel).
+  /// Tabla oficial handleResultCode 0..18 (app iOS 1.22.66, via yipao
+  /// LeapBLEAuthenticationResult, beta.70). La tabla anterior era de
+  /// LeapControl y estaba desplazada: 9 no es firma, es parseo de
+  /// parametros (los flags); 1 es validacion de timestamp; 2 firma.
   static String resultCodeLabel(int code) => switch (code) {
-        0 => 'correcto',
-        1 => 'fallo de ejecucion',
-        2 => 'rechazo de seguridad: no esta en P',
-        3 => 'credencial caducada',
-        4 => 'marca de tiempo fuera de ventana/antirreplay',
-        5 => 'proteccion por bateria baja',
-        7 => 'rechazo del coche',
-        8 => 'version de protocolo no coincide',
-        9 => 'llave no autorizada/firma no coincide',
-        16 => 'aviso de bienvenida/espera del coche',
-        18 => 'codigo 18 (no consta en LeapControl; en beta.59 con ECDH pelado en vez de acuerdo SM2)',
+        0 => 'autenticacion correcta',
+        1 => 'validacion de timestamp no superada',
+        2 => 'verificacion de firma no superada',
+        3 => 'token caducado',
+        4 => 'verificacion de token no superada',
+        5 => 'timeout 5 s sin datos de la app',
+        6 => 'codigo de comando invalido',
+        7 => 'generacion de token fallida',
+        8 => 'formato de paquete anomalo',
+        9 => 'error de parseo de parametros',
+        10 => 'parametros parseados pero invalidos',
+        11 => 'descifrado de datos fallido',
+        12 => 'negociacion de clave ECDH/SM2 fallida',
+        13 => 'generacion de clave de sesion fallida',
+        14 => 'tipo de paquete no parseable',
+        15 => 'longitud de texto plano anomala',
+        16 => 'version de protocolo inferior a 1.7',
+        17 => 'chip de cifrado sin respuesta',
+        18 => 'respuesta erronea del chip de cifrado',
         _ => 'codigo desconocido',
       };
 
