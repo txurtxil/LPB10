@@ -96,7 +96,10 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
     await _secure.write(key: _k[3], value: _card.text.trim());
     await _secure.write(key: _k[4], value: _sign.text.trim());
     await _secure.write(key: _k[5], value: _plain.text.trim());
-    await p.setString(_k[6], _acc.text.trim());
+    // Beta.65: nunca borrar un ble_acc largo guardado con vacio/corto.
+    if (_acc.text.trim().length >= 10) {
+      await p.setString(_k[6], _acc.text.trim());
+    }
     await p.setString(_k[7], _dev.text.trim());
     await p.setBool(_k[8], _sm2);
   }

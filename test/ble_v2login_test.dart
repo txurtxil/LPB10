@@ -248,4 +248,15 @@ void main() {
     expect(jwtClaimNames("h.eyJ1c2VyX25hbWUiOiJ4IiwiZXhwIjoxfQ.sig"),
         ['exp', 'user_name']);
   });
+
+  test("beta.65: largo en uid de login/sesion, accountId corto no", () {
+    expect(bleAccountFromLoginData({'accountId': 111025, 'uid': '1234567890123456789'}),
+        ('1234567890123456789', 'login.uid'));
+    expect(bleAccountFromLoginData({'accountId': '1234567890123456789', 'uid': '111025'}).$2,
+        'login.accountId');
+    expect(bleAccountFromLoginData({'accountId': 111025, 'id': 111025}), ('', 'none'));
+    expect(resolveBleAccountId('', '111025', null,
+        [('111025', 'sessionUser'), ('1234567890123456789', 'sessionUid')]),
+        ('1234567890123456789', 'sessionUid'));
+  });
 }

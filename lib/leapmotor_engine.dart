@@ -286,12 +286,28 @@ String deriveJwtAccountId(String? token) {
 /// respuesta v2login (data.accountId/id). Orden: v2 guardado,
 /// sesion, JWT. Solo >=10; uid corto nunca.
 (String, String) resolveBleAccountId(
-    String? v2Stored, String? sessionAccountId, String? jwtToken) {
+    String? v2Stored, String? sessionAccountId, String? jwtToken,
+    [List<(String?, String)> candidatos = const []]) {
   bool largo(String? v) => (v?.trim().length ?? 0) >= 10;
   if (largo(v2Stored)) return (v2Stored!.trim(), 'stored');
   if (largo(sessionAccountId)) return (sessionAccountId!.trim(), 'session');
+  // Beta.65: el largo puede venir en uid (login viejo/v2), no en
+  // accountId/id (EU: accountId numerico corto en JWT, canon Z3).
+  for (final (v, src) in candidatos) {
+    if (largo(v)) return (v!.trim(), src);
+  }
   final jwt = deriveJwtAccountId(jwtToken);
   if (jwt.isNotEmpty) return (jwt, 'jwt');
+  return ('', 'none');
+}
+
+/// Candidatos identidad de una respuesta login (viejo/v2): nombres
+/// con evidencia canon/mate, solo largos. Diag sin valores.
+(String, String) bleAccountFromLoginData(Map data) {
+  for (final k in const ['accountId', 'id', 'uid', 'userId']) {
+    final v = data[k]?.toString().trim() ?? '';
+    if (v.length >= 10) return (v, 'login.' + k);
+  }
   return ('', 'none');
 }
 
@@ -1957,11 +1973,18 @@ class LeapmotorApiClient {
           _v2Uid = data['uid']?.toString() ?? _v2Uid;
           // mate: header userId = accountId (NO uid) y el TLS autenticado
           // presenta el cert de cuenta de ESTA sesion v2 (base64Cert).
+          final desdeData = bleAccountFromLoginData(data);
           _v2AccountId = resolveBleAccountId(
-                  data['accountId']?.toString() ?? data['id']?.toString(),
-                  _accountId ?? userId,
-                  _v2AccessToken)
+                  desdeData.$1,
+                  _accountId,
+                  _v2AccessToken,
+                  [(userId, 'sessionUser'), (_uid, 'sessionUid'), (_v2Uid, 'v2uid')])
               .$1;
+          _bleAcctDiag = 'acctSrc=' + desdeData.$2 +
+              ' dataKeys=[' + data.keys.join(',') + ']' +
+              ' idLen=' + (data['id']?.toString().length ?? -1).toString() +
+              ' acctFieldLen=' + (data['accountId']?.toString().length ?? -1).toString() +
+              ' uidLen=' + (data['uid']?.toString().length ?? -1).toString();
           if (_v2AccountId!.isEmpty) _v2AccountId = null;
           _v2Base64Cert = data['base64Cert']?.toString() ?? _v2Base64Cert;
           _v2Client = null;
@@ -2130,9 +2153,14 @@ class LeapmotorApiClient {
 
   Future<String> bleV2AccountId() async {
     await _ensureV2Params();
-    final (acct, src) =
-        resolveBleAccountId(_v2AccountId, _accountId ?? userId, _v2AccessToken);
+    final (acct, src) = resolveBleAccountId(
+        _v2AccountId, _accountId, _v2AccessToken,
+        [(userId, 'sessionUser'), (_uid, 'sessionUid'), (_v2Uid, 'v2uid')]);
     _bleAcctDiag = 'acctSrc=' + src + ' acctLen=' + acct.length.toString() +
+        ' sessAcctLen=' + (_accountId?.length ?? -1).toString() +
+        ' sessUserLen=' + (userId?.length ?? -1).toString() +
+        ' sessUidLen=' + (_uid?.length ?? -1).toString() +
+        ' v2UidLen=' + (_v2Uid?.length ?? -1).toString() +
         ' claims=[' + jwtClaimNames(_v2AccessToken).join(',') + ']';
     if (acct.isNotEmpty && _v2AccountId != acct) {
       _v2AccountId = acct;
