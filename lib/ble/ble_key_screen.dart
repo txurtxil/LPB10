@@ -221,9 +221,20 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
           BleKeyProtocol.authAccountId(_acc.text, await c.bleV2AccountId()).isEmpty) {
         if (mounted) setState(() => _cloudBusy = false);
         final creds = await _askCredentials();
-        if (creds != null) {
-          setState(() => _cloudBusy = true);
-          await c.captureV2SignParam(creds.$1, creds.$2);
+        if (creds == null) {
+          setState(() => _cloudError =
+              'Material obtenido pero falta accountId largo: sin el no se puede autenticar. '
+              'Pulsa Obtener e introduce credenciales una vez (ojo, un solo intento). Diag: ' +
+              c.bleAcctDiag);
+          return;
+        }
+        setState(() => _cloudBusy = true);
+        await c.captureV2SignParam(creds.$1, creds.$2);
+        if (BleKeyProtocol.authAccountId(_acc.text, await c.bleV2AccountId()).isEmpty) {
+          setState(() => _cloudError =
+              'v2login hecho pero sigue sin accountId largo. Diag: ' + c.bleAcctDiag +
+              ' | ' + c.bleDiag);
+          return;
         }
       }
       // Credenciales una sola vez y solo si nada provisiono: relogin
@@ -272,6 +283,21 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
             : '';
       });
       _apply();
+      // Beta.64: exito exige material + account largo + deviceId.
+      // Sin eso, error accionable, nunca 'Datos obtenidos' falso
+      // (beta.63: snackbar de exito con accountId vacio).
+      final falta = <String>[
+        if (_pub.text.trim().isEmpty) 'ecdhPublicKey',
+        if (_card.text.trim().isEmpty) 'passwordCard',
+        if (_sign.text.trim().isEmpty) 'signResult',
+        if (_acc.text.trim().length < 10) 'accountIdLargo',
+        if (_dev.text.trim().isEmpty) 'deviceId',
+      ];
+      if (falta.isNotEmpty) {
+        setState(() => _cloudError =
+            'Faltan ' + falta.join(', ') + ' tras Obtener. Diag: ' + c.bleAcctDiag);
+        return;
+      }
       await _save();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Datos obtenidos de la nube')));
     } catch (e) {

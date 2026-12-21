@@ -279,6 +279,36 @@ String deriveJwtAccountId(String? token) {
   return '';
 }
 
+/// Resolucion accountId largo BLE beta.64. El JWT v2 solo trae el
+/// uid corto en user_name (accountId:<uid6>,...): derivar de el no
+/// puede dar el largo. El largo vive en la sesion vieja
+/// (loginData['id'], restaurado en _accountId/userId) y en la
+/// respuesta v2login (data.accountId/id). Orden: v2 guardado,
+/// sesion, JWT. Solo >=10; uid corto nunca.
+(String, String) resolveBleAccountId(
+    String? v2Stored, String? sessionAccountId, String? jwtToken) {
+  bool largo(String? v) => (v?.trim().length ?? 0) >= 10;
+  if (largo(v2Stored)) return (v2Stored!.trim(), 'stored');
+  if (largo(sessionAccountId)) return (sessionAccountId!.trim(), 'session');
+  final jwt = deriveJwtAccountId(jwtToken);
+  if (jwt.isNotEmpty) return (jwt, 'jwt');
+  return ('', 'none');
+}
+
+/// Nombres de claims del JWT (sin valores) para diag saneado.
+List<String> jwtClaimNames(String? token) {
+  if (token == null || token.isEmpty) return const [];
+  try {
+    final parts = token.split('.');
+    if (parts.length < 2) return const [];
+    var b = parts[1];
+    b += '=' * ((4 - b.length % 4) % 4);
+    final payload = json.decode(utf8.decode(base64Url.decode(b)));
+    if (payload is Map) return payload.keys.map((k) => k.toString()).toList()..sort();
+  } catch (_) {}
+  return const [];
+}
+
 (String, String) deriveOperpwdKeyIv(String? token) {
   if (token == null || token.length < 64) {
     return (kOperpwdAesKey, kOperpwdAesIv);
@@ -1927,10 +1957,12 @@ class LeapmotorApiClient {
           _v2Uid = data['uid']?.toString() ?? _v2Uid;
           // mate: header userId = accountId (NO uid) y el TLS autenticado
           // presenta el cert de cuenta de ESTA sesion v2 (base64Cert).
-          _v2AccountId = data['accountId']?.toString() ??
-              (deriveJwtAccountId(_v2AccessToken).isEmpty
-                  ? _v2AccountId
-                  : deriveJwtAccountId(_v2AccessToken));
+          _v2AccountId = resolveBleAccountId(
+                  data['accountId']?.toString() ?? data['id']?.toString(),
+                  _accountId ?? userId,
+                  _v2AccessToken)
+              .$1;
+          if (_v2AccountId!.isEmpty) _v2AccountId = null;
           _v2Base64Cert = data['base64Cert']?.toString() ?? _v2Base64Cert;
           _v2Client = null;
           _v2KeyCache = null;
@@ -2093,9 +2125,20 @@ class LeapmotorApiClient {
 
   /// accountId v2 guardado (beta.45, secure storage) para el texto
   /// auth BLE. '' si aun no hubo v2login: toca relogin una vez.
+  String _bleAcctDiag = 'acctSrc=none acctLen=0 claims=[]';
+  String get bleAcctDiag => _bleAcctDiag;
+
   Future<String> bleV2AccountId() async {
     await _ensureV2Params();
-    return _v2AccountId ?? '';
+    final (acct, src) =
+        resolveBleAccountId(_v2AccountId, _accountId ?? userId, _v2AccessToken);
+    _bleAcctDiag = 'acctSrc=' + src + ' acctLen=' + acct.length.toString() +
+        ' claims=[' + jwtClaimNames(_v2AccessToken).join(',') + ']';
+    if (acct.isNotEmpty && _v2AccountId != acct) {
+      _v2AccountId = acct;
+      await _persistV2();
+    }
+    return acct;
   }
 
   Future<bool> bleV2TokenCaducado() async {

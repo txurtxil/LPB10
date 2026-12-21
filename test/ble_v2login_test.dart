@@ -234,4 +234,18 @@ void main() {
     expect(deriveJwtAccountId("h.eyJ1c2VyX25hbWUiOiAiYWNjb3VudElkOjExMTAyNSwxLGRldmljZUlEOngifQ.sig"), "");
     expect(deriveJwtAccountId(null), "");
   });
+
+  test("resolveBleAccountId: sesion larga gana, JWT uid corto no", () {
+    expect(resolveBleAccountId('', '1234567890123456789', null),
+        ('1234567890123456789', 'session'));
+    expect(resolveBleAccountId('1234567890123456789', '9999999999999999999', null).$2,
+        'stored');
+    // JWT realista: user_name accountId:<uid6> no deriva largo.
+    expect(
+        resolveBleAccountId('', '111025',
+            "h.eyJ1c2VyX25hbWUiOiAiYWNjb3VudElkOjExMTAyNSwxLGRldmljZUlEOngifQ.sig"),
+        ('', 'none'));
+    expect(jwtClaimNames("h.eyJ1c2VyX25hbWUiOiJ4IiwiZXhwIjoxfQ.sig"),
+        ['exp', 'user_name']);
+  });
 }
