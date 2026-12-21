@@ -311,6 +311,70 @@ String deriveJwtAccountId(String? token) {
   return ('', 'none');
 }
 
+/// accountId CORTO de certificado (beta.66): la password del p12 se
+/// deriva de (accountId corto, uid largo). Beta.65 metio el uid largo
+/// en _v2AccountId (identidad auth BLE) y _v2AccountClient derivo la
+/// password con el: INCORRECT_PASSWORD. Identidades separadas:
+/// auth = larga, cert/header userId = corta.
+String certAccountIdFromLoginData(Map data) {
+  for (final k in const ['accountId', 'id']) {
+    final v = data[k]?.toString().trim() ?? '';
+    if (v.isNotEmpty && v.length < 10) return v;
+  }
+  return '';
+}
+
+/// accountId corto desde user_name del JWT v2 (accountId:<corto>,...).
+String deriveJwtCertAccountId(String? token) {
+  if (token == null || token.isEmpty) return '';
+  try {
+    final parts = token.split('.');
+    if (parts.length < 2) return '';
+    var b = parts[1];
+    b += '=' * ((4 - b.length % 4) % 4);
+    final payload = json.decode(utf8.decode(base64Url.decode(b)));
+    if (payload is! Map) return '';
+    final un = (payload['user_name'] ?? '').toString();
+    for (final seg in un.split(',')) {
+      final t = seg.trim();
+      if (t.toLowerCase().startsWith('accountid:')) {
+        final v = t.substring('accountId:'.length).trim();
+        if (v.isNotEmpty && v.length < 10) return v;
+      }
+    }
+  } catch (_) {}
+  return '';
+}
+
+/// Primera pareja (accountCorto, uid) que abre el p12, o null.
+/// Pura con opener inyectado para tests sinteticos.
+(String, String)? pickCertPair(
+    List<(String?, String?)> candidatos, bool Function(String, String) abre) {
+  final vistos = <String>{};
+  for (final (acct, uid) in candidatos) {
+    final a = acct?.trim() ?? '';
+    final u = uid?.trim() ?? '';
+    if (a.isEmpty || a.length >= 10 || u.isEmpty) continue;
+    if (!vistos.add('$a|$u')) continue;
+    if (abre(a, u)) return (a, u);
+  }
+  return null;
+}
+
+/// true si el p12 abre con la password derivada de (accountCorto, uid).
+bool certPairOpens(String base64Cert, String accountCorto, String uid) {
+  try {
+    final p12 = base64.decode(base64Cert);
+    final pw = deriveAccountP12Password(accountCorto, uid);
+    final ctx = SecurityContext(withTrustedRoots: true);
+    ctx.useCertificateChainBytes(p12, password: pw);
+    ctx.usePrivateKeyBytes(p12, password: pw);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Nombres de claims del JWT (sin valores) para diag saneado.
 List<String> jwtClaimNames(String? token) {
   if (token == null || token.isEmpty) return const [];
@@ -1627,7 +1691,7 @@ class LeapmotorApiClient {
   List<Vehicle> _vehicles = [];
 
   // Guardados tras login/restore para poder exportar la sesión
-  String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3, _v2AccessToken, _v2Uid, _v2AccountId, _v2Base64Cert, _v2RefreshToken;
+  String? _signIkmStr, _signSaltStr, _signInfoStr, _accountId, _uid, _base64Cert, _v2r2, _v2r3, _v2AccessToken, _v2Uid, _v2AccountId, _v2CertAccountId, _v2Base64Cert, _v2RefreshToken;
   // Beta.56: true si el ultimo v2login bueno ya envio deviceId
   // android_ (aunque el JWT devuelto traiga otro formato). Sin
   // esto, exigir android_ en el JWT dejaba ready=false para
@@ -1986,7 +2050,31 @@ class LeapmotorApiClient {
               ' acctFieldLen=' + (data['accountId']?.toString().length ?? -1).toString() +
               ' uidLen=' + (data['uid']?.toString().length ?? -1).toString();
           if (_v2AccountId!.isEmpty) _v2AccountId = null;
-          _v2Base64Cert = data['base64Cert']?.toString() ?? _v2Base64Cert;
+          // Beta.66: pareja cert atomica. Cert nuevo solo se guarda si
+          // abre con alguna pareja (accountCorto, uid) candidata; si
+          // no abre, se conserva la pareja anterior intacta.
+          final nuevoCert = data['base64Cert']?.toString() ?? '';
+          final certAcctNuevo = certAccountIdFromLoginData(data);
+          if (nuevoCert.isNotEmpty) {
+            final pareja = pickCertPair([
+              (certAcctNuevo, _v2Uid),
+              (_accountId, _uid),
+              (certAcctNuevo, _uid),
+              (_accountId, _v2Uid),
+              (deriveJwtCertAccountId(_v2AccessToken), _v2Uid),
+            ], (a, u) => certPairOpens(nuevoCert, a, u));
+            if (pareja != null) {
+              _v2Base64Cert = nuevoCert;
+              _v2CertAccountId = pareja.$1;
+              _v2Uid = pareja.$2;
+              _bleAcctDiag = _bleAcctDiag + ' certPair=ok certAcctLen=' +
+                  pareja.$1.length.toString();
+            } else {
+              _bleAcctDiag = _bleAcctDiag + ' certPair=fail certNuevoDescartado=si';
+            }
+          } else if (certAcctNuevo.isNotEmpty) {
+            _v2CertAccountId = certAcctNuevo;
+          }
           _v2Client = null;
           _v2KeyCache = null;
           _v2LoginAndroid = true;
@@ -2022,6 +2110,7 @@ class LeapmotorApiClient {
       if (_v2Uid != null) await _secureV2.write(key: 'ble_v2uid', value: _v2Uid);
       if ((_v2AccountId?.isNotEmpty ?? false)) await _secureV2.write(key: 'ble_v2acct', value: _v2AccountId);
       if (_v2Base64Cert != null) await _secureV2.write(key: 'ble_v2cert', value: _v2Base64Cert);
+      if ((_v2CertAccountId?.isNotEmpty ?? false)) await _secureV2.write(key: 'ble_v2certacct', value: _v2CertAccountId);
       if (_v2RefreshToken != null) await _secureV2.write(key: 'ble_v2refresh', value: _v2RefreshToken);
       await _secureV2.write(key: 'ble_v2devfmt', value: _v2LoginAndroid ? 'android_' : 'otro');
       final pr = await SharedPreferences.getInstance();
@@ -2043,6 +2132,7 @@ class LeapmotorApiClient {
       _v2Uid ??= await _secureV2.read(key: 'ble_v2uid');
       _v2AccountId ??= await _secureV2.read(key: 'ble_v2acct');
       _v2Base64Cert ??= await _secureV2.read(key: 'ble_v2cert');
+      _v2CertAccountId ??= await _secureV2.read(key: 'ble_v2certacct');
       _v2RefreshToken ??= await _secureV2.read(key: 'ble_v2refresh');
       _v2LoginAndroid = _v2LoginAndroid ||
           (await _secureV2.read(key: 'ble_v2devfmt')) == 'android_';
@@ -2114,8 +2204,14 @@ class LeapmotorApiClient {
       ...fields,
       'sign': sign,
       'token': _v2AccessToken ?? token ?? '',
-      // mate: userId = accountId; uid solo deriva la password del P12.
-      'userId': _v2AccountId ?? userId ?? '',
+      // mate: userId = accountId CORTO; el largo es solo texto auth BLE.
+      'userId': (_v2CertAccountId?.isNotEmpty ?? false)
+          ? _v2CertAccountId!
+          : ((_accountId?.isNotEmpty ?? false)
+              ? _accountId!
+              : (deriveJwtCertAccountId(_v2AccessToken).isNotEmpty
+                  ? deriveJwtCertAccountId(_v2AccessToken)
+                  : (userId ?? ''))),
       'carvin': vin,
       'cartype': 'B10',
       'Content-Type': 'application/json',
@@ -2236,9 +2332,30 @@ class LeapmotorApiClient {
   IOClient _v2AccountClient() {
     if (_v2Client != null) return _v2Client!;
     final cert = _v2Base64Cert ?? '';
-    if (cert.isEmpty || (_v2AccountId?.isEmpty ?? true)) return _accountClient!;
+    if (cert.isEmpty) return _accountClient!;
+    // Autocuracion beta.66: pareja guardada desparejada tras relogins
+    // beta.62-65 (ble_v2acct largo). Probar candidatas cortas y
+    // persistir la que abre, sin tocar material BLE ni account largo.
+    final pareja = pickCertPair([
+      (_v2CertAccountId, _v2Uid),
+      (_accountId, _uid),
+      (deriveJwtCertAccountId(_v2AccessToken), _v2Uid),
+      (_accountId, _v2Uid),
+      (_v2CertAccountId, _uid),
+    ], (a, u) => certPairOpens(cert, a, u));
+    if (pareja == null) {
+      throw StateError('Certificado de nube guardado no abre con ninguna '
+          'pareja account/uid: pulsa Obtener de la nube una vez para '
+          'recapturarlo con v2login. El material BLE y Conectar junto '
+          'al coche no dependen de esto.');
+    }
+    if (_v2CertAccountId != pareja.$1 || _v2Uid != pareja.$2) {
+      _v2CertAccountId = pareja.$1;
+      _v2Uid = pareja.$2;
+      _persistV2();
+    }
     final p12 = base64.decode(cert);
-    final pw = deriveAccountP12Password(_v2AccountId!, _v2Uid ?? '');
+    final pw = deriveAccountP12Password(pareja.$1, pareja.$2);
     final ctx = SecurityContext(withTrustedRoots: true);
     ctx.useCertificateChainBytes(p12, password: pw);
     ctx.usePrivateKeyBytes(p12, password: pw);

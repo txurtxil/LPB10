@@ -259,4 +259,22 @@ void main() {
         [('111025', 'sessionUser'), ('1234567890123456789', 'sessionUid')]),
         ('1234567890123456789', 'sessionUid'));
   });
+
+  test("beta.66: pareja cert corta separada de identidad auth larga", () {
+    expect(certAccountIdFromLoginData({"accountId": 111025, "uid": "1234567890123456789"}), "111025");
+    expect(certAccountIdFromLoginData({"accountId": "1234567890123456789"}), "");
+    expect(deriveJwtCertAccountId("h.eyJ1c2VyX25hbWUiOiAiYWNjb3VudElkOjExMTAyNSwxLGRldmljZUlEOngifQ.sig"), "111025");
+    // Pareja buena gana; larga como account se descarta sin probarla.
+    final probadas = <String>[];
+    final pareja = pickCertPair([
+      ("1234567890123456789", "1234567890123456789"),
+      ("111025", "999"),
+      ("111025", "1234567890123456789"),
+    ], (a, u) { probadas.add(a + "|" + u); return u.length >= 10; });
+    expect(pareja, ("111025", "1234567890123456789"));
+    expect(probadas.first, "111025|999");
+    // Sobrescritura parcial: ninguna abre -> null, se conserva la anterior.
+    expect(pickCertPair([("111025", "999")], (a, u) => false), isNull);
+    expect(certPairOpens("bm90LWEtcDEy", "111025", "1234567890123456789"), isFalse);
+  });
 }

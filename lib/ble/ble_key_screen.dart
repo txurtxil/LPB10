@@ -184,6 +184,16 @@ class _BleKeyScreenState extends State<BleKeyScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Escribe el VIN primero')));
       return;
     }
+    // Beta.66: con material + account largo + deviceId ya guardados,
+    // Obtener no hace falta y un fallo de nube no debe bloquear
+    // Conectar junto al coche.
+    if (_pub.text.trim().isNotEmpty && _card.text.trim().isNotEmpty &&
+        _sign.text.trim().isNotEmpty && _acc.text.trim().length >= 10 &&
+        _dev.text.trim().isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Ya tienes material y accountId: Conectar junto al coche, Obtener no hace falta')));
+      return;
+    }
     setState(() { _cloudBusy = true; _cloudError = ''; });
     final errores = <String>[];
     BleCertData? cert;
