@@ -49,7 +49,7 @@ void main() {
         deviceId: 'DEV',
         protocolMinor: 8,
       );
-      expect(text, '1700000000;a;ACC;DEV;d;e;f;56;2.00;08;16;0;0;');
+      expect(text, '1700000000;a;ACC;DEV;d;e;f;56;2.00;08;16;1;0;1;1;');
       final text9 = BleKeyProtocol.buildAuthText(
         epoch: 1,
         plainText: 'a;b;c;d;e;f',
@@ -57,7 +57,7 @@ void main() {
         deviceId: 'D',
         protocolMinor: 9,
       );
-      expect(text9.endsWith(';56;2.00;08;16;1;0;0;0;'), isTrue);
+      expect(text9.endsWith(';56;2.00;08;16;1;0;1;1;'), isTrue);
       expect(
           () => BleKeyProtocol.buildAuthText(
               epoch: 1, plainText: 'a;b', accountId: 'A', deviceId: 'D', protocolMinor: 8),
@@ -246,7 +246,7 @@ void main() {
         accountId: '1234567890123456789',
         deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
     expect(text, contains(';1234567890123456789;android_0123456789abcdef0123456789abcdef;'));
-    expect(text, endsWith(';56;2.00;08;16;0;0;'));
+    expect(text, endsWith(';56;2.00;08;16;1;0;1;1;'));
   });
 
   test('set provisionado coherente o campo que falla (beta.67)', () {
@@ -282,7 +282,7 @@ void main() {
         epoch: 1700000000, plainText: ';;;0,1;9999999999999;1',
         accountId: BleKeyProtocol.authAccountId('123456', '1234567890123456789'),
         deviceId: 'android_0123456789abcdef0123456789abcdef', protocolMinor: 8);
-    expect(text, '1700000000;;1234567890123456789;android_0123456789abcdef0123456789abcdef;0,1;9999999999999;1;56;2.00;08;16;0;0;');
+    expect(text, '1700000000;;1234567890123456789;android_0123456789abcdef0123456789abcdef;0,1;9999999999999;1;56;2.00;08;16;1;0;1;1;');
   });
 
   test('single-flight: segundo Conectar ignorado hasta liberar (beta.61)', () {

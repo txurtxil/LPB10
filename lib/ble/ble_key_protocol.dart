@@ -404,7 +404,12 @@ class BleKeyProtocol {
 
   /// Texto de autenticacion segun LeapControl (perfil legacy):
   /// epoch;plainText con [1]=accountId y [2]=deviceId;calibracion;flags;
-  /// Calibracion por defecto 56;2.00;08;16 y flags manuales segun minor.
+  /// Calibracion 56;2.00;08;16. Flags beta.69: 4 con enabled=1
+  /// (1;0;1;1) segun yipao/LeapMore CN, canon Z243. Antes minor<9
+  /// mandaba 0;0 y minor>=9 1;0;0;0; yipao documenta que el 1 final
+  /// isSupportBtn y el campo vacio tras los flags causan resultCode=9
+  /// si faltan. Ultima hipotesis a ciegas: si repite 9, captura
+  /// oficial o aparcar.
   /// Identidad deviceId para el texto auth (beta.67): la misma con la
   /// que la dk emitio signResult, android_<hex> oficial EU (beta.56).
   /// LeapControl CN provisiona y autentica con hex32 pelado, coherente
@@ -450,13 +455,15 @@ class BleKeyProtocol {
     return '';
   }
 
+  /// Flags auth beta.69 (yipao/LeapMore, canon Z243).
+  static const String authFlags = '1;0;1;1';
+
   static String buildAuthText({required int epoch, required String plainText, required String accountId, required String deviceId, required int protocolMinor}) {
     final fields = plainText.split(';').toList();
     if (fields.length < 6) throw ArgumentError('plainText incompleto: se esperan >=6 campos, hay ${fields.length}');
     fields[1] = accountId;
     fields[2] = authDeviceId(deviceId);
-    final flags = protocolMinor < 9 ? '0;0' : '1;0;0;0';
-    return '$epoch;${fields.join(';')};56;2.00;08;16;$flags;';
+    return '$epoch;${fields.join(';')};56;2.00;08;16;$authFlags;';
   }
 
   /// Evento 0xAC (LeapControl BleKeyProtocol.parseEvent): cabecera de
