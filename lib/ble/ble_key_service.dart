@@ -34,6 +34,7 @@ class BleKeyService extends ChangeNotifier {
   fbp.BluetoothDevice? device;
   StreamSubscription<List<int>>? _notifSub;
   StreamSubscription<List<fbp.ScanResult>>? _scanSub;
+  StreamSubscription<fbp.BluetoothConnectionState>? _connSub;
   final _rx = <int>[];
   Timer? _authTimer;
   String _lastFrame = 'ninguno';
@@ -50,17 +51,16 @@ class BleKeyService extends ChangeNotifier {
   void _log(String msg) {
     // MAC enmascarada en origen y dedupe de lineas consecutivas:
     // el usuario pega el log entero y el mismo error no va 11 veces.
-    final masked = msg.replaceAllMapped(
-        RegExp(r'\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b|\b[0-9A-Fa-f]{12}\b'),
-        (m) => 'MAC-***' + m.group(0)!.substring(m.group(0)!.length - 2));
-    final line = 'BLE $masked';
+    final line = 'BLE ${BleKeyProtocol.maskMacsIn(msg)}';
     if (logLines.isNotEmpty && logLines.last == line) return;
     logLines.add(line);
     if (logLines.length > 80) logLines.removeAt(0);
     CarLogBridge.log(line);
   }
   void _set(BleKeyState s, String msg) {
-    state = s; status = msg; _log(msg);
+    // Estado tambien enmascarado (beta.68): antes el log salia limpio
+    // pero la tarjeta Estado ensenaba la MAC completa.
+    state = s; status = BleKeyProtocol.maskMacsIn(msg); _log(msg);
     if (s == BleKeyState.idle) _flight.release();
     notifyListeners();
   }
@@ -76,48 +76,109 @@ class BleKeyService extends ChangeNotifier {
       _set(BleKeyState.idle, 'accountId corto (uid sesion vieja, len=${config.accountId.trim().length}): pulsa Obtener de la nube para relogin v2 una vez y capturar el accountId largo'); return;
     }
     if (!_flight.tryAcquire()) { _log('Conectar ignorado: ya hay scan/connect/auth en curso'); return; }
-    if (fbp.FlutterBluePlus.isSupported == false) { _set(BleKeyState.idle, 'BLE no soportado'); return; }
-    if (await fbp.FlutterBluePlus.adapterState.first != fbp.BluetoothAdapterState.on) {
-      await fbp.FlutterBluePlus.turnOn();
-    }
-    _set(BleKeyState.scanning, 'Buscando el coche...');
-    final wanted = config.mac.toUpperCase().replaceAll(':', '');
-    var matched = false;
-    _scanSub = fbp.FlutterBluePlus.scanResults.listen((results) async {
-      if (matched) return;
-      for (final r in results) {
-        final id = r.device.remoteId.str.toUpperCase().replaceAll(':', '');
-        final match = wanted.isNotEmpty
-            ? id == wanted
-            : r.advertisementData.serviceUuids.contains(serviceUuid);
-        if (match) {
-          matched = true;
-          final minor = BleKeyProtocol.advertisedProtocolMinor(r.advertisementData.serviceUuids.map((g) => g.str));
-          if (minor != null) { config.protocolMinor = minor; _log('minor anunciado=$minor'); }
-          _log('coche visto rssi=${r.rssi} minor=${config.protocolMinor}');
-          await _scanSub?.cancel();
-          await fbp.FlutterBluePlus.stopScan();
-          await _connect(r.device);
-          break;
-        }
+    try {
+      if (fbp.FlutterBluePlus.isSupported == false) { _set(BleKeyState.idle, 'BLE no soportado'); return; }
+      if (await fbp.FlutterBluePlus.adapterState.first != fbp.BluetoothAdapterState.on) {
+        await fbp.FlutterBluePlus.turnOn();
       }
-    });
-    await fbp.FlutterBluePlus.startScan(timeout: const Duration(seconds: 20));
-    if (state == BleKeyState.scanning) {
-      _set(BleKeyState.idle, 'No se vio el coche en 20 s (MAC ${config.mac.isEmpty ? "sin fijar" : config.mac})');
+      await _scanAndConnect();
+    } catch (ex) {
+      _set(BleKeyState.idle, 'Error scan/conexion: $ex');
     }
   }
 
+  // Beta.68: startScan() de flutter_blue_plus devuelve al ARRANCAR el
+  // scan, no al terminar. El codigo anterior declaraba "no se vio en
+  // 20 s" al instante, soltaba el single-flight y dejaba la suscripcion
+  // viva: cada Conectar apilaba scans zombi y Android estrangula el
+  // scan tras varios arranques seguidos. Ahora se espera de verdad
+  // (45 s), se cancela suscripcion y scan antes y despues, el scan va
+  // amplio sin filtro nativo y la MAC conocida es senal, no filtro.
+  Future<void> _scanAndConnect() async {
+    _set(BleKeyState.scanning, 'Buscando el coche (45 s)...');
+    await _scanSub?.cancel(); _scanSub = null;
+    await fbp.FlutterBluePlus.stopScan();
+    final wanted = BleKeyProtocol.normalizeMac(config.mac);
+    final found = Completer<fbp.ScanResult?>();
+    final anuncios = <String>{};
+    final candidatos = <String>{};
+    fbp.ScanResult? mejorNoMac;
+    Timer? gracia;
+    void completar(fbp.ScanResult? r) { if (!found.isCompleted) found.complete(r); }
+    _scanSub = fbp.FlutterBluePlus.scanResults.listen((results) {
+      for (final r in results) {
+        final id = BleKeyProtocol.normalizeMac(r.device.remoteId.str);
+        if (id.isNotEmpty) anuncios.add(id);
+        final reason = BleKeyProtocol.scanCandidateReason(
+            remoteId: r.device.remoteId.str, wantedMac: config.mac,
+            serviceUuids: r.advertisementData.serviceUuids.map((g) => g.str));
+        if (reason.isEmpty) continue;
+        if (candidatos.add(id)) {
+          final minor = BleKeyProtocol.advertisedProtocolMinor(
+              r.advertisementData.serviceUuids.map((g) => g.str));
+          _log('candidato ${BleKeyProtocol.maskMac(id)} motivo=$reason rssi=${r.rssi} minor=${minor ?? -1} connectable=${r.advertisementData.connectable} msd=${r.advertisementData.manufacturerData.keys.toList()}');
+        }
+        if (reason == 'mac' || wanted.isEmpty) { completar(r); return; }
+        // Candidato Leapmotor con otra MAC: puede ser otro coche o la
+        // direccion rotada del nuestro. Gracia de 6 s por si aparece la
+        // MAC conocida; si no, se prueba el de mejor RSSI.
+        if (mejorNoMac == null || r.rssi > mejorNoMac!.rssi) mejorNoMac = r;
+        gracia ??= Timer(const Duration(seconds: 6), () => completar(mejorNoMac));
+      }
+    }, onError: (Object ex) {
+      _log('error scan: $ex');
+      completar(null);
+    });
+    fbp.ScanResult? hit;
+    try {
+      await fbp.FlutterBluePlus.startScan(
+          timeout: const Duration(seconds: 45),
+          androidScanMode: fbp.AndroidScanMode.lowLatency,
+          oneByOne: true);
+      hit = await found.future.timeout(const Duration(seconds: 45),
+          onTimeout: () => null);
+    } catch (ex) {
+      _log('error scan: $ex');
+    } finally {
+      gracia?.cancel();
+      await _scanSub?.cancel(); _scanSub = null;
+      await fbp.FlutterBluePlus.stopScan();
+    }
+    _log('scan fin anuncios=${anuncios.length} candidatos=${candidatos.length} hit=${hit != null}');
+    if (hit != null) {
+      final minor = BleKeyProtocol.advertisedProtocolMinor(
+          hit.advertisementData.serviceUuids.map((g) => g.str));
+      if (minor != null) config.protocolMinor = minor;
+      _log('coche visto rssi=${hit.rssi} minor=${config.protocolMinor}');
+      await _connect(hit.device);
+      return;
+    }
+    if (wanted.isNotEmpty) {
+      // Fallback: conexion directa a la MAC conocida, una vez.
+      final macFmt = [for (var i = 0; i < 12; i += 2) wanted.substring(i, i + 2)].join(':');
+      _log('scan sin coche: conexion directa a ${BleKeyProtocol.maskMac(wanted)}');
+      await _connect(fbp.BluetoothDevice.fromId(macFmt));
+      return;
+    }
+    _set(BleKeyState.idle, 'No se vio el coche en 45 s (MAC sin fijar)');
+  }
+
   Future<void> _connect(fbp.BluetoothDevice d) async {
-    _set(BleKeyState.connecting, 'Conectando ${d.remoteId.str}...');
+    _set(BleKeyState.connecting, 'Conectando ${BleKeyProtocol.maskMac(d.remoteId.str)}...');
     try {
       await d.connect(timeout: const Duration(seconds: 15), mtu: 185);
     } catch (_) {
-      await d.connect(timeout: const Duration(seconds: 15));
-      await d.requestMtu(185);
+      try {
+        await d.connect(timeout: const Duration(seconds: 15));
+        await d.requestMtu(185);
+      } catch (ex) {
+        _set(BleKeyState.idle, 'Conexion BLE fallo (${BleKeyProtocol.maskMac(d.remoteId.str)}): $ex');
+        return;
+      }
     }
     device = d;
-    d.connectionState.listen((s) {
+    await _connSub?.cancel();
+    _connSub = d.connectionState.listen((s) {
       if (s == fbp.BluetoothConnectionState.disconnected) { _set(BleKeyState.idle, 'Desconectado'); _cleanup(); }
     });
     final services = await d.discoverServices();
@@ -127,7 +188,7 @@ class BleKeyService extends ChangeNotifier {
         for (final c in svc.characteristics) { if (c.characteristicUuid == charUuid) { ch = c; break; } }
       }
     }
-    if (ch == null) { _set(BleKeyState.idle, 'Servicio BLE no encontrado'); await d.disconnect(); return; }
+    if (ch == null) { _set(BleKeyState.idle, 'Servicio BLE no encontrado en ${BleKeyProtocol.maskMac(d.remoteId.str)}'); await d.disconnect(); return; }
     await ch.setNotifyValue(true);
     _notifSub = ch.onValueReceived.listen(_onData);
     await _authenticate(ch);
@@ -275,7 +336,7 @@ class BleKeyService extends ChangeNotifier {
   Future<void> unlock() => _sendCommand(BleCommand.unlock);
   Future<void> lock() => _sendCommand(BleCommand.lock);
 
-  void _cleanup() { _authTimer?.cancel(); _notifSub?.cancel(); _scanSub?.cancel(); _rx.clear(); session = null; _activeChar = null; }
+  void _cleanup() { _authTimer?.cancel(); _notifSub?.cancel(); _scanSub?.cancel(); _scanSub = null; _connSub?.cancel(); _connSub = null; _rx.clear(); session = null; _activeChar = null; }
   Future<void> disconnect() async { await device?.disconnect(); _cleanup(); _set(BleKeyState.idle, 'Desconectado'); }
   @override
   void dispose() { _cleanup(); super.dispose(); }

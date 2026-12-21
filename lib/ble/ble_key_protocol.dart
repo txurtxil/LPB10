@@ -363,6 +363,35 @@ class BleKeyProtocol {
     return out.sublist(0, data.length + n);
   }
 
+  /// MAC normalizada sin separadores, mayusculas ('' si no es MAC).
+  static String normalizeMac(String mac) {
+    final m = mac.toUpperCase().replaceAll(RegExp(r'[^0-9A-F]'), '');
+    return RegExp(r'^[0-9A-F]{12}$').hasMatch(m) ? m : '';
+  }
+
+  /// MAC enmascarada para Estado/log: solo ultimos 2 hex (beta.68).
+  static String maskMac(String mac) {
+    final m = normalizeMac(mac);
+    return m.isEmpty ? 'MAC-sin-fijar' : 'MAC-***' + m.substring(10);
+  }
+
+  /// Enmascara cualquier MAC (con o sin ':') dentro de un texto libre.
+  static String maskMacsIn(String text) => text.replaceAllMapped(
+      RegExp(r'\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b|\b[0-9A-Fa-f]{12}\b'),
+      (m) => maskMac(m.group(0)!));
+
+  /// Motivo de candidato Leapmotor en un anuncio (beta.68): la MAC
+  /// conocida es una senal, no filtro excluyente; tambien vale el
+  /// servicio FFFE o el UUID de minor 000001XX. '' = no candidato.
+  static String scanCandidateReason({required String remoteId, required String wantedMac, required Iterable<String> serviceUuids}) {
+    final wanted = normalizeMac(wantedMac);
+    if (wanted.isNotEmpty && normalizeMac(remoteId) == wanted) return 'mac';
+    final uuids = serviceUuids.map((u) => u.toLowerCase()).toList();
+    if (uuids.contains('0000fffe-0000-1000-8000-00805f9b34fb')) return 'servicio';
+    if (advertisedProtocolMinor(uuids) != null) return 'minor';
+    return '';
+  }
+
   /// Minor anunciado en el UUID de servicio 000001XX-... (LeapControl).
   static int? advertisedProtocolMinor(Iterable<String> uuids) {
     final re = RegExp(r'^000001([0-9a-f]{2})-0000-1000-8000-00805f9b34fb$');

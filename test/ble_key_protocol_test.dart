@@ -16,6 +16,23 @@ void main() {
       expect(proto.chunk(frame, 23).first.length, 20);
     });
 
+    test('scan candidato: MAC senal no filtro, servicio y minor (beta.68)', () {
+      const mac = 'AA:BB:CC:DD:EE:FF';
+      expect(BleKeyProtocol.normalizeMac(mac), 'AABBCCDDEEFF');
+      expect(BleKeyProtocol.normalizeMac('basura'), '');
+      expect(BleKeyProtocol.maskMac(mac), 'MAC-***FF');
+      expect(BleKeyProtocol.maskMac(''), 'MAC-sin-fijar');
+      expect(BleKeyProtocol.maskMacsIn('No se vio (MAC AABBCCDDEEFF) ni AA:BB:CC:DD:EE:FF'),
+          'No se vio (MAC MAC-***FF) ni MAC-***FF');
+      String reason(String id, List<String> uuids) =>
+          BleKeyProtocol.scanCandidateReason(remoteId: id, wantedMac: mac, serviceUuids: uuids);
+      expect(reason(mac, []), 'mac');
+      expect(reason('11:22:33:44:55:66', ['0000fffe-0000-1000-8000-00805f9b34fb']), 'servicio');
+      expect(reason('11:22:33:44:55:66', ['00000108-0000-1000-8000-00805f9b34fb']), 'minor');
+      expect(reason('11:22:33:44:55:66', ['0000180a-0000-1000-8000-00805f9b34fb']), '');
+      expect(BleKeyProtocol.scanCandidateReason(remoteId: mac, wantedMac: '', serviceUuids: []), '');
+    });
+
     test('minor anunciado en UUID 000001XX', () {
       expect(
           BleKeyProtocol.advertisedProtocolMinor(
