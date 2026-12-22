@@ -41,9 +41,12 @@
 	<string>LMB10 usa la ubicación para el tiempo local y, si activas la detección de conducción, para registrar tus rutas (iOS no permite usar el Bluetooth del coche como en Android).</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>LMB10 usa la ubicación para detectar cuándo conduces y registrar tus rutas, también con la pantalla apagada. iOS no permite usar el Bluetooth del coche como en Android.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>LMB10 usa Bluetooth para conectar con tu Leapmotor y usar la llave digital.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
