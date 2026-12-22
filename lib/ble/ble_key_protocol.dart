@@ -462,8 +462,7 @@ class BleKeyProtocol {
   /// (error parseo parametros) y beta.69 con 1;0;1;1 dio codigo 1
   /// (validacion timestamp): el coche minor8 no espera los 2 campos
   /// extra de 1.9. Hipotesis beta.70: 1;0 en minor8.
-  static String authFlagsFor(int protocolMinor) =>
-      protocolMinor < 9 ? '1;0' : '1;0;1;1';
+  static String authFlagsFor(int protocolMinor) => '1;0;1;1';
 
   static String buildAuthText({required int epoch, required String plainText, required String accountId, required String deviceId, required int protocolMinor}) {
     final fields = plainText.split(';').toList();

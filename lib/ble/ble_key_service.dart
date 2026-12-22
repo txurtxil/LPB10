@@ -210,7 +210,7 @@ class BleKeyService extends ChangeNotifier {
       final vacios = [for (var i = 0; i < ptFields.length; i++) if (ptFields[i].isEmpty) i];
       final devAuth = BleKeyProtocol.authDeviceId(config.deviceId);
       final matchMask = (ptFields.length > 1 && ptFields[1] == config.accountId ? 1 : 0) | (ptFields.length > 2 && ptFields[2] == devAuth ? 2 : 0);
-      _log('auth diag campos=${ptFields.length} vacios=$vacios lens=${ptFields.map((f) => f.length).toList()} matchMask=$matchMask accountLen=${config.accountId.length} devAuthLen=${devAuth.length} devAuthAndroid=${devAuth.startsWith('android_')} signLen=${config.signResult.length} signBytes=${BleKeyProtocol.decodeBleBase64('signResult', config.signResult).length} cardLen=${config.passwordCard.length} flags=${BleKeyProtocol.authFlagsFor(config.protocolMinor)} epoch=${DateTime.now().millisecondsSinceEpoch ~/ 1000} pt4deltaDias=${ptFields.length > 4 ? ((int.tryParse(ptFields[4]) ?? 0) ~/ 1000 - DateTime.now().millisecondsSinceEpoch ~/ 1000) ~/ 86400 : -1}');
+      _log('auth diag campos=${ptFields.length} vacios=$vacios lens=${ptFields.map((f) => f.length).toList()} matchMask=$matchMask accountLen=${config.accountId.length} devAuthLen=${devAuth.length} devAuthAndroid=${devAuth.startsWith('android_')} signLen=${config.signResult.length} signBytes=${BleKeyProtocol.decodeBleBase64('signResult', config.signResult).length} cardLen=${config.passwordCard.length} flags=${BleKeyProtocol.authFlagsFor(config.protocolMinor)} epochMs=${DateTime.now().millisecondsSinceEpoch} pt4deltaDias=${ptFields.length > 4 ? ((int.tryParse(ptFields[4]) ?? 0) ~/ 1000 - DateTime.now().millisecondsSinceEpoch ~/ 1000) ~/ 86400 : -1}');
       final chunks = proto.chunk(frame, 160);
       _log('gatt tx auth chunks=${chunks.length} tamanos=${chunks.map((c) => c.length).toList()} writeConRespuesta=true');
       for (final c in chunks) { await ch.write(c.toList(), withoutResponse: false); }
@@ -229,7 +229,7 @@ class BleKeyService extends ChangeNotifier {
   fbp.BluetoothCharacteristic? _activeChar;
 
   Uint8List _buildAuthFrame(BleKeySession s, BleKeyCertificate cert, BleKeyConfig cfg) {
-    final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final epoch = DateTime.now().millisecondsSinceEpoch;
     final text = utf8.encode(BleKeyProtocol.buildAuthText(epoch: epoch, plainText: cert.plainText, accountId: cfg.accountId, deviceId: cfg.deviceId, protocolMinor: cfg.protocolMinor));
     final sig = BleKeyProtocol.decodeBleBase64('signResult', cfg.signResult);
     final plain = Uint8List(4 + text.length + sig.length)
