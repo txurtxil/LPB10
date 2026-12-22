@@ -8,6 +8,8 @@ import 'trip_rebuild.dart';
 import 'route_map_screen.dart';
 import 'trip_export.dart';
 import 'habitual_routes_screen.dart';
+import 'charging_costs.dart' show costeTrayectoEur;
+import 'energy_cost.dart' show EnergyPrice;
 
 const _cBlue = Color(0xFF0D3B66);
 const _cGood = Color(0xFF2A9D8F);
@@ -63,6 +65,9 @@ class _TripListScreenState extends State<TripListScreen> {
   bool _loading = true;
   List<RouteTrip> _rutas = [];
   String? _mesSel;
+  String _orden = 'fecha';
+  bool _soloConsumo = false;
+  double? _eurKwh;
 
   @override
   void initState() {
@@ -72,6 +77,7 @@ class _TripListScreenState extends State<TripListScreen> {
 
   Future<void> _load() async {
     final rutas = await TripRebuild.fromTrips();
+    _eurKwh = (await EnergyPrice.load())?.eurKwh;
     if (!mounted) return;
     setState(() {
       // Historial completo: el tope de 30 impedia consultar rutas antiguas
@@ -86,9 +92,26 @@ class _TripListScreenState extends State<TripListScreen> {
     return '${d.year}-${d.month.toString().padLeft(2, '0')}';
   }
 
-  List<RouteTrip> get _visibles => _mesSel == null
-      ? _rutas
-      : _rutas.where((r) => _mesDeTs(r.startTs) == _mesSel).toList();
+  List<RouteTrip> get _visibles {
+    var out = _mesSel == null
+        ? List<RouteTrip>.from(_rutas)
+        : _rutas.where((r) => _mesDeTs(r.startTs) == _mesSel).toList();
+    if (_soloConsumo) out = out.where((r) => r.kwh100 != null).toList();
+    out.sort((a, b) {
+      switch (_orden) {
+        case 'km':
+          return b.km.compareTo(a.km);
+        case 'consumo':
+          return (b.kwh100 ?? -1).compareTo(a.kwh100 ?? -1);
+        case 'coste':
+          return (costeTrayectoEur(b.km, b.kwh100, _eurKwh) ?? -1)
+              .compareTo(costeTrayectoEur(a.km, a.kwh100, _eurKwh) ?? -1);
+        default:
+          return b.startTs.compareTo(a.startTs);
+      }
+    });
+    return out;
+  }
 
   Widget _chipsMeses(bool es) {
     final meses = <String>[];
@@ -174,7 +197,30 @@ class _TripListScreenState extends State<TripListScreen> {
                   itemCount: vis.length + 1,
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (context, i) {
-                    if (i == 0) return _chipsMeses(es);
+                    if (i == 0) {
+                      return Column(children: [
+                        _chipsMeses(es),
+                        Wrap(spacing: 6, children: [
+                          for (final e in [
+                            ('fecha', es ? 'Fecha' : 'Date'),
+                            ('km', 'km'),
+                            ('consumo', es ? 'Consumo' : 'Consumption'),
+                            ('coste', es ? 'Coste' : 'Cost'),
+                          ])
+                            ChoiceChip(
+                              label: Text(e.$2),
+                              selected: _orden == e.$1,
+                              onSelected: (_) => setState(() => _orden = e.$1),
+                            ),
+                          FilterChip(
+                            label:
+                                Text(es ? 'Con consumo' : 'With consumption'),
+                            selected: _soloConsumo,
+                            onSelected: (v) => setState(() => _soloConsumo = v),
+                          ),
+                        ]),
+                      ]);
+                    }
                     final r = vis[i - 1];
                     final consumo = r.kwh100 != null
                         ? '${r.kwh100!.toStringAsFixed(1)} kWh/100km'
@@ -193,20 +239,27 @@ class _TripListScreenState extends State<TripListScreen> {
                     // betatester): km entre las horas de duracion. Solo con
                     // duracion conocida: en rutas reconstruidas seria
                     // enganosa. Con duracion aproximada la cifra va con ~.
-                    final velMedia =
-                        (!r.reconstruida && r.duracion.inMinutes > 0)
-                            ? '  \u00b7  ${r.aproximada ? "\u2248 " : ""}'
-                                '${(r.km / (r.duracion.inMinutes / 60.0)).round()} km/h'
-                            : '';
+                    final velMedia = (!r.reconstruida &&
+                            r.duracion.inMinutes > 0)
+                        ? '  \u00b7  ${r.aproximada ? "\u2248 " : ""}'
+                            '${(r.km / (r.duracion.inMinutes / 60.0)).round()} km/h'
+                        : '';
+                    final costeTxt = costeTrayectoEur(
+                                r.km, r.kwh100, _eurKwh) ==
+                            null
+                        ? ''
+                        : '  \u00b7  ${costeTrayectoEur(r.km, r.kwh100, _eurKwh)!.toStringAsFixed(2)} EUR';
                     final regenTxt = (r.regenKwh != null && r.regenKwh! >= 0.05)
                         ? '  \u00b7  \u21bb ${r.regenKwh!.toStringAsFixed(1)} kWh regen (${r.regenPct?.toStringAsFixed(0) ?? '-'}%)'
                         : '';
                     return ListTile(
                       leading: const Icon(Icons.route_outlined, color: _cBlue),
                       title: Text(_fechaHora(r.startTs),
-                          style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold)),
+                          style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.bold)),
                       subtitle: Text(
-                        '${r.km.toStringAsFixed(0)} km  \u00b7  $dur  \u00b7  $consumo$velMedia$regenTxt',
+                        '${r.km.toStringAsFixed(0)} km  \u00b7  $dur  \u00b7  $consumo$velMedia$costeTxt$regenTxt',
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 12.5,
@@ -216,10 +269,12 @@ class _TripListScreenState extends State<TripListScreen> {
                       onTap: r.hasGps
                           ? () => Navigator.of(context).push(MaterialPageRoute(
                               builder: (_) => RouteMapScreen(
-                                  waypoints: r.waypoints, aproximada: r.aproximada)))
+                                  waypoints: r.waypoints,
+                                  aproximada: r.aproximada)))
                           : () => ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text(_motivoTexto(r.motivoSinMapa, es)),
+                                  content:
+                                      Text(_motivoTexto(r.motivoSinMapa, es)),
                                   duration: const Duration(seconds: 6),
                                 ),
                               ),
@@ -231,12 +286,14 @@ class _TripListScreenState extends State<TripListScreen> {
                               message: es
                                   ? 'Hueco largo de muestreo dentro de la ruta: duracion aproximada'
                                   : 'Long sampling gap within the trip: duration is approximate',
-                              child: const Icon(Icons.timelapse, size: 18, color: _cOver),
+                              child: const Icon(Icons.timelapse,
+                                  size: 18, color: _cOver),
                             ),
                           if (r.hasGps)
                             const Padding(
                               padding: EdgeInsets.only(left: 6),
-                              child: Icon(Icons.map_outlined, size: 18, color: _cBlue),
+                              child: Icon(Icons.map_outlined,
+                                  size: 18, color: _cBlue),
                             ),
                           if (!r.hasGps)
                             const Padding(

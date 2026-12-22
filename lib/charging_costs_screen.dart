@@ -44,7 +44,9 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(es ? 'No se pudo generar el PDF' : 'Could not generate the PDF')));
+            content: Text(es
+                ? 'No se pudo generar el PDF'
+                : 'Could not generate the PDF')));
       }
     } finally {
       if (mounted) setState(() => _exportandoPdf = false);
@@ -52,6 +54,13 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
   }
 
   List<SesionCarga> _sesiones = [];
+  Map<int, ChargeCost> _costes = {};
+  OrdenCarga _orden = OrdenCarga.fecha;
+  TipoCarga? _filtroTipo;
+  bool _soloGratuitas = false;
+  final _calcKw = TextEditingController(text: '7');
+  final _calcMin = TextEditingController(text: '60');
+  final _calcCons = TextEditingController(text: '18');
   List<MuestraBat> _muestras = const [];
   Map<String, MesCarga> _meses = {};
   String? _mesSel;
@@ -71,6 +80,9 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
     _ac.dispose();
     _dc.dispose();
     _hpc.dispose();
+    _calcKw.dispose();
+    _calcMin.dispose();
+    _calcCons.dispose();
     super.dispose();
   }
 
@@ -86,8 +98,124 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
   }
 
   List<SesionCarga> _sesFiltro() {
-    if (_mesSel == null) return _sesiones;
-    return _sesiones.where((s) => _mesDeMs(s.iniMs) == _mesSel).toList();
+    var out = _mesSel == null
+        ? List<SesionCarga>.from(_sesiones)
+        : _sesiones.where((s) => _mesDeMs(s.iniMs) == _mesSel).toList();
+    if (_filtroTipo != null) {
+      out = out.where((s) => s.tipo == _filtroTipo).toList();
+    }
+    if (_soloGratuitas) {
+      out = out.where((s) => _costes[s.iniMs]?.gratuita == true).toList();
+    }
+    return ordenarSesiones(out, _orden,
+        tarifas: _tarifasActuales(),
+        costes: _costes,
+        eficienciaAc: _eficiencia?.efic);
+  }
+
+  Widget _statsCard(bool es) {
+    final ses = _sesFiltro();
+    final st = estadisticasCarga(ses, _tarifasActuales(),
+        costes: _costes, eficienciaAc: _eficiencia?.efic);
+    String eur(double? v) => v == null ? '--' : '${v.toStringAsFixed(2)} EUR';
+    String pk(double? v) =>
+        v == null ? '--' : '${v.toStringAsFixed(3)} EUR/kWh';
+    final meses = agregarPorMes(_sesiones, _tarifasActuales(),
+        eficienciaAc: _eficiencia?.efic, costes: _costes);
+    final claves = meses.keys.toList()..sort();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                es
+                    ? 'Estadisticas (filtro actual)'
+                    : 'Statistics (current filter)',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text(
+                '${st.sesiones} ${es ? 'sesiones' : 'sessions'} · ${st.kwh.toStringAsFixed(1)} kWh · ${eur(st.coste)}',
+                style: const TextStyle(fontSize: 13)),
+            Text(
+                es
+                    ? 'Precio medio ${pk(st.precioMedio)} · min ${pk(st.precioMin)} · max ${pk(st.precioMax)}'
+                    : 'Avg price ${pk(st.precioMedio)} · min ${pk(st.precioMin)} · max ${pk(st.precioMax)}',
+                style: const TextStyle(fontSize: 13)),
+            Text(
+                es
+                    ? 'Duracion media ${st.duracionMediaMin.toStringAsFixed(0)} min · total ${(st.duracionTotalMin / 60).toStringAsFixed(1)} h'
+                    : 'Avg duration ${st.duracionMediaMin.toStringAsFixed(0)} min · total ${(st.duracionTotalMin / 60).toStringAsFixed(1)} h',
+                style: const TextStyle(fontSize: 13)),
+            if (st.gratuitas > 0)
+              Text(
+                  es
+                      ? 'Gratuitas: ${st.gratuitas} (${st.kwhGratis.toStringAsFixed(1)} kWh, ahorro ${eur(st.ahorroGratis)})'
+                      : 'Free: ${st.gratuitas} (${st.kwhGratis.toStringAsFixed(1)} kWh, saved ${eur(st.ahorroGratis)})',
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+            if (claves.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(es ? 'Precio medio por mes' : 'Avg price by month',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              for (final k in claves.reversed.take(12))
+                Text(
+                    '$k · ${meses[k]!.kwhTotal.toStringAsFixed(1)} kWh · ${eur(meses[k]!.coste)} · ${pk(meses[k]!.precioMedio)}',
+                    style: const TextStyle(fontSize: 12)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _calcCard(bool es) {
+    double n(TextEditingController c) =>
+        double.tryParse(c.text.replaceAll(',', '.')) ?? 0;
+    final kw = n(_calcKw), min = n(_calcMin), cons = n(_calcCons);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(es ? 'Calculadora de carga' : 'Charging calculator',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Row(children: [
+              for (final e in [
+                (es ? 'Potencia kW' : 'Power kW', _calcKw),
+                (es ? 'Minutos' : 'Minutes', _calcMin),
+                ('kWh/100km', _calcCons),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: TextField(
+                      controller: e.$2,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                          labelText: e.$1,
+                          isDense: true,
+                          border: const OutlineInputBorder()),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 8),
+            Text(
+                es
+                    ? 'Tras ${min.toStringAsFixed(0)} min a ${kw.toStringAsFixed(1)} kW: +${kwhTrasTiempo(kw, min).toStringAsFixed(1)} kWh, unos ${kmTrasTiempo(kw, min, cons).toStringAsFixed(0)} km'
+                    : 'After ${min.toStringAsFixed(0)} min at ${kw.toStringAsFixed(1)} kW: +${kwhTrasTiempo(kw, min).toStringAsFixed(1)} kWh, about ${kmTrasTiempo(kw, min, cons).toStringAsFixed(0)} km',
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _chipsMeses(bool es) {
@@ -130,7 +258,8 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
       final d = await HistoryArchive.dir();
       final f = File('${d.path}/tarifas.json');
       if (await f.exists()) {
-        final m = Map<String, dynamic>.from(json.decode(await f.readAsString()) as Map);
+        final m = Map<String, dynamic>.from(
+            json.decode(await f.readAsString()) as Map);
         _ac.text = (m['ac'] as num?)?.toString() ?? '';
         _dc.text = (m['dc'] as num?)?.toString() ?? '';
         _hpc.text = (m['hpc'] as num?)?.toString() ?? '';
@@ -140,14 +269,14 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
     _muestras = muestras;
     final sesiones = detectarSesiones(muestras);
     try {
-      _eficiencia = eficienciaCargadorObservada(
-          sesiones, await ChargeCostStore.loadAll());
+      _costes = await ChargeCostStore.loadAll();
+      _eficiencia = eficienciaCargadorObservada(sesiones, _costes);
     } catch (_) {}
     if (!mounted) return;
     setState(() {
       _sesiones = sesiones;
       _meses = agregarPorMes(sesiones, _tarifasActuales(),
-          eficienciaAc: _eficiencia?.efic);
+          eficienciaAc: _eficiencia?.efic, costes: _costes);
       _cargando = false;
     });
   }
@@ -163,7 +292,8 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
       }));
     } catch (_) {}
     if (!mounted) return;
-    setState(() => _meses = agregarPorMes(_sesiones, _tarifasActuales(), eficienciaAc: _eficiencia?.efic));
+    setState(() => _meses = agregarPorMes(_sesiones, _tarifasActuales(),
+        eficienciaAc: _eficiencia?.efic, costes: _costes));
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(Localizations.localeOf(context).languageCode == 'es'
           ? 'Tarifas guardadas'
@@ -177,9 +307,8 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
     return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
-  String _etiquetaTipo(TipoCarga t) => t == TipoCarga.ac
-      ? 'AC'
-      : (t == TipoCarga.dc ? 'DC' : 'HPC');
+  String _etiquetaTipo(TipoCarga t) =>
+      t == TipoCarga.ac ? 'AC' : (t == TipoCarga.dc ? 'DC' : 'HPC');
 
   /// Hoja de detalle de una sesion: curva de potencia medida y formulario
   /// de coste real (lo pagado y los kWh que marco el cargador), que da la
@@ -191,17 +320,17 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
     final guardado = costes[s.iniMs];
     var gratuita = guardado?.gratuita ?? false;
     if (!mounted) return;
-    final eurCtrl = TextEditingController(
-        text: guardado?.eur?.toString() ?? '');
-    final kwhCtrl = TextEditingController(
-        text: guardado?.kwhCargador?.toString() ?? '');
+    final eurCtrl =
+        TextEditingController(text: guardado?.eur?.toString() ?? '');
+    final kwhCtrl =
+        TextEditingController(text: guardado?.kwhCargador?.toString() ?? '');
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
-        final estimado = costeSesion(s, _tarifasActuales(),
-            eficienciaAc: _eficiencia?.efic);
+        final estimado =
+            costeSesion(s, _tarifasActuales(), eficienciaAc: _eficiencia?.efic);
         return StatefulBuilder(
           builder: (ctx, setSheet) {
             final kwhCargador =
@@ -245,7 +374,10 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
                       ),
                       const SizedBox(height: 10),
                     ],
-                    Text(es ? 'Coste real de esta carga' : 'Real cost of this charge',
+                    Text(
+                        es
+                            ? 'Coste real de esta carga'
+                            : 'Real cost of this charge',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 4),
                     Text(
@@ -345,6 +477,7 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
     );
     eurCtrl.dispose();
     kwhCtrl.dispose();
+    await _cargar();
   }
 
   @override
@@ -377,7 +510,8 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(es ? 'Tarifas (EUR/kWh)' : 'Tariffs (EUR/kWh)',
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
                         const SizedBox(height: 8),
                         Row(
                           children: [
@@ -388,17 +522,23 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
                             ])
                               Expanded(
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 4),
                                   child: TextField(
                                     controller: e.$2,
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
                                     decoration: InputDecoration(
                                       labelText: e.$1,
                                       isDense: true,
                                       border: const OutlineInputBorder(),
                                     ),
-                                    onChanged: (_) => setState(
-                                        () => _meses = agregarPorMes(_sesiones, _tarifasActuales(), eficienciaAc: _eficiencia?.efic)),
+                                    onChanged: (_) => setState(() => _meses =
+                                        agregarPorMes(
+                                            _sesiones, _tarifasActuales(),
+                                            eficienciaAc: _eficiencia?.efic,
+                                            costes: _costes)),
                                   ),
                                 ),
                               ),
@@ -411,7 +551,8 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
                               es
                                   ? 'Eficiencia de tu cargador (observada en ${_eficiencia!.n} cargas anotadas): ~${(_eficiencia!.efic * 100).toStringAsFixed(0)} % - las estimaciones AC ya incluyen estas perdidas'
                                   : 'Your charger efficiency (observed in ${_eficiencia!.n} annotated charges): ~${(_eficiencia!.efic * 100).toStringAsFixed(0)} % - AC estimates include these losses',
-                              style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.grey[700]),
                             ),
                           ),
                         const SizedBox(height: 8),
@@ -426,7 +567,8 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
                           es
                               ? 'La energia mostrada es la que entra al paquete (medida por el coche); la de red es algo mayor por las perdidas del cargador. AC <= 11 kW, DC hasta 100 kW, HPC por encima.'
                               : 'Energy shown is what enters the pack (measured by the car); grid energy is slightly higher due to charger losses. AC <= 11 kW, DC up to 100 kW, HPC above.',
-                          style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+                          style:
+                              TextStyle(fontSize: 11, color: Colors.grey[700]),
                         ),
                       ],
                     ),
@@ -442,45 +584,90 @@ class _ChargingCostsScreenState extends State<ChargingCostsScreen> {
                           mes == null || mes.coste == null
                               ? '--'
                               : '${mes.coste!.toStringAsFixed(2)} EUR',
-                          style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                              fontSize: 30, fontWeight: FontWeight.bold),
                         ),
-                        Text(es ? 'coste de carga este mes' : 'charging cost this month'),
+                        Text(es
+                            ? 'coste de carga este mes'
+                            : 'charging cost this month'),
                         const SizedBox(height: 6),
                         Text(
                           mes == null
-                              ? (es ? 'Sin sesiones de carga registradas este mes.' : 'No charging sessions recorded this month.')
+                              ? (es
+                                  ? 'Sin sesiones de carga registradas este mes.'
+                                  : 'No charging sessions recorded this month.')
                               : '${mes.sesiones} ${es ? 'sesiones' : 'sessions'} · AC ${mes.kwhAc.toStringAsFixed(1)} kWh · DC ${mes.kwhDc.toStringAsFixed(1)} kWh · HPC ${mes.kwhHpc.toStringAsFixed(1)} kWh',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                          style:
+                              TextStyle(fontSize: 12, color: Colors.grey[700]),
                         ),
                       ],
                     ),
                   ),
                 ),
+                const SizedBox(height: 8),
+                _statsCard(es),
+                const SizedBox(height: 8),
+                _calcCard(es),
                 if (_sesiones.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Text(es ? 'Sesiones de carga (${_sesFiltro().length})' : 'Charging sessions (${_sesFiltro().length})',
+                  Text(
+                      es
+                          ? 'Sesiones de carga (${_sesFiltro().length})'
+                          : 'Charging sessions (${_sesFiltro().length})',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
                   _chipsMeses(es),
+                  Wrap(spacing: 6, children: [
+                    for (final e in [
+                      (OrdenCarga.fecha, es ? 'Fecha' : 'Date'),
+                      (OrdenCarga.kwh, 'kWh'),
+                      (OrdenCarga.coste, es ? 'Coste' : 'Cost'),
+                      (OrdenCarga.duracion, es ? 'Duracion' : 'Duration'),
+                      (OrdenCarga.precio, es ? 'Precio' : 'Price'),
+                    ])
+                      ChoiceChip(
+                        label: Text(e.$2),
+                        selected: _orden == e.$1,
+                        onSelected: (_) => setState(() => _orden = e.$1),
+                      ),
+                    for (final t in TipoCarga.values)
+                      FilterChip(
+                        label: Text(_etiquetaTipo(t)),
+                        selected: _filtroTipo == t,
+                        onSelected: (v) =>
+                            setState(() => _filtroTipo = v ? t : null),
+                      ),
+                    FilterChip(
+                      label: Text(es ? 'Gratuitas' : 'Free'),
+                      selected: _soloGratuitas,
+                      onSelected: (v) => setState(() => _soloGratuitas = v),
+                    ),
+                  ]),
                   const SizedBox(height: 4),
-                  for (final s in _sesFiltro().reversed)
+                  for (final s in _sesFiltro())
                     Card(
                       child: ListTile(
                         dense: true,
                         leading: CircleAvatar(
                           radius: 16,
                           child: Text(_etiquetaTipo(s.tipo),
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.bold)),
                         ),
                         title: Text(
                             '${s.energiaKwh.toStringAsFixed(1)} kWh · ${s.potMaxKw.toStringAsFixed(0)} kW pico'),
                         subtitle: Text(
-                            '${_fecha(s.iniMs)} · ${s.socIni.toStringAsFixed(0)}>${s.socFin.toStringAsFixed(0)} %'),
+                            '${_fecha(s.iniMs)} · ${s.socIni.toStringAsFixed(0)}>${s.socFin.toStringAsFixed(0)} % · ${((s.finMs - s.iniMs) / 60000).toStringAsFixed(0)} min${velocidadCargaKmH(s, double.tryParse(_calcCons.text.replaceAll(',', '.')) ?? 18) == null ? '' : ' · ${velocidadCargaKmH(s, double.tryParse(_calcCons.text.replaceAll(',', '.')) ?? 18)!.toStringAsFixed(0)} km/h'}'),
                         trailing: Text(
-                          costeSesion(s, tarifas, eficienciaAc: _eficiencia?.efic) == null
-                              ? '--'
-                              : '${costeSesion(s, tarifas, eficienciaAc: _eficiencia?.efic)!.toStringAsFixed(2)} EUR',
+                          _costes[s.iniMs]?.gratuita == true
+                              ? (es ? 'GRATIS' : 'FREE')
+                              : costeSesionReal(s, tarifas,
+                                          costes: _costes,
+                                          eficienciaAc: _eficiencia?.efic) ==
+                                      null
+                                  ? '--'
+                                  : '${costeSesionReal(s, tarifas, costes: _costes, eficienciaAc: _eficiencia?.efic)!.toStringAsFixed(2)} EUR',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         // Detalle: curva de potencia + coste real anotado.
@@ -511,7 +698,10 @@ class _CurvaCargaPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const margenIzq = 30.0, margenAbajo = 18.0, margenArr = 8.0, margenDer = 8.0;
+    const margenIzq = 30.0,
+        margenAbajo = 18.0,
+        margenArr = 8.0,
+        margenDer = 8.0;
     final w = size.width - margenIzq - margenDer;
     final h = size.height - margenArr - margenAbajo;
     if (w <= 0 || h <= 0 || puntos.length < 2) return;
@@ -544,8 +734,7 @@ class _CurvaCargaPainter extends CustomPainter {
     etiqueta('${maxKw.toStringAsFixed(0)} kW', Offset(0, margenArr));
     final durMin = ((t1 - t0) / 60000).round();
     etiqueta('0', Offset(margenIzq, margenArr + h + 4));
-    etiqueta('$durMin min',
-        Offset(margenIzq + w - 30, margenArr + h + 4));
+    etiqueta('$durMin min', Offset(margenIzq + w - 30, margenArr + h + 4));
 
     final relleno = Path();
     final linea = Paint()
@@ -567,8 +756,7 @@ class _CurvaCargaPainter extends CustomPainter {
     }
     relleno.lineTo(margenIzq + w, margenArr + h);
     relleno.close();
-    canvas.drawPath(
-        relleno, Paint()..color = color.withOpacity(0.15));
+    canvas.drawPath(relleno, Paint()..color = color.withOpacity(0.15));
     canvas.drawPath(path, linea);
   }
 

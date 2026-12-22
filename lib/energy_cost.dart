@@ -41,9 +41,11 @@ class _PriceStorage {
       await p.setString(key, value);
     }
   }
+
   Future<void> delete({required String key}) async =>
       (await SharedPreferences.getInstance()).remove(key);
 }
+
 final _priceStorage = _PriceStorage();
 const kEnergyPriceKey = 'lm_energy_price_v1';
 
@@ -135,8 +137,8 @@ class EnergyPrice {
   static Future<void> save(double eurKwh, {bool pvpc = false}) async {
     await _priceStorage.write(
         key: kEnergyPriceKey,
-        value: json.encode(
-            {'mode': pvpc ? 'pvpc' : 'single', 'eur_kwh': eurKwh}));
+        value:
+            json.encode({'mode': pvpc ? 'pvpc' : 'single', 'eur_kwh': eurKwh}));
   }
 
   static Future<void> saveBands(double p1, double p2, double p3) async {
@@ -193,7 +195,12 @@ class EnergyPrice {
       final m = corte.difference(t).inMinutes;
       if (m > 0) {
         final tr = tramo2_0TD(t);
-        suma += (tr == 1 ? p1 : tr == 2 ? p2 : p3) * m;
+        suma += (tr == 1
+                ? p1
+                : tr == 2
+                    ? p2
+                    : p3) *
+            m;
         minutos += m;
       }
       t = corte;
@@ -236,7 +243,9 @@ Future<Map<String, double>> preciosPorDia() async {
       if (kwh <= 0) continue;
       final m = costes[c.startTs];
       double? p;
-      if (m != null && m.eur != null) {
+      if (m != null && m.gratuita) {
+        p = 0.0;
+      } else if (m != null && m.eur != null) {
         p = m.eur! / kwh;
       } else if (m != null && m.eurKwh != null) {
         p = m.eurKwh! * (m.kwhCargador ?? kwh) / kwh;
@@ -252,10 +261,7 @@ Future<Map<String, double>> preciosPorDia() async {
                 DateTime.fromMillisecondsSinceEpoch(c.startTs),
                 DateTime.fromMillisecondsSinceEpoch(c.endTs!)) ??
             casa;
-      } else if (esBandas &&
-          b1 != null &&
-          b2 != null &&
-          b3 != null) {
+      } else if (esBandas && b1 != null && b2 != null && b3 != null) {
         // Tarifa de 3 tramos: se cobra el precio medio de la franja 2.0TD
         // en la que ocurrio la carga. Misma aproximacion que el PVPC: la
         // energia se reparte de forma uniforme entre inicio y fin.
@@ -388,8 +394,8 @@ class _EnergyCostCardState extends State<EnergyCostCard> {
         children: [
           Expanded(
             flex: 3,
-            child: Text(titulo,
-                style: const TextStyle(color: _fg, fontSize: 13)),
+            child:
+                Text(titulo, style: const TextStyle(color: _fg, fontSize: 13)),
           ),
           Expanded(
             flex: 2,
@@ -405,8 +411,7 @@ class _EnergyCostCardState extends State<EnergyCostCard> {
           ),
           Expanded(
             flex: 3,
-            child: Text(
-                eur == null ? '--' : '${eur.toStringAsFixed(2)} \u20AC',
+            child: Text(eur == null ? '--' : '${eur.toStringAsFixed(2)} \u20AC',
                 textAlign: TextAlign.end,
                 style: const TextStyle(
                     color: _fg, fontSize: 14, fontWeight: FontWeight.bold)),
@@ -430,8 +435,7 @@ class _EnergyCostCardState extends State<EnergyCostCard> {
     return Card(
       color: _bg,
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      shape:
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -478,8 +482,8 @@ class _EnergyCostCardState extends State<EnergyCostCard> {
               child: TextButton.icon(
                 icon: const Icon(Icons.calendar_view_month, size: 18),
                 label: Text(es ? 'Ver todos los dias' : 'View all days'),
-                onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const DayHistoryScreen())),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const DayHistoryScreen())),
               ),
             ),
             const SizedBox(height: 8),
@@ -506,7 +510,8 @@ class _EnergyCostCardState extends State<EnergyCostCard> {
 /// Devuelve cadenas vacias si el usuario no ha puesto precio o si aun no hay
 /// agregado. En ese caso no se pinta nada: mejor que filas con guiones
 /// ocupando sitio en un widget donde el espacio es oro.
-Future<({String widget, String car})> buildCostLines({Map<String, double>? precios}) async {
+Future<({String widget, String car})> buildCostLines(
+    {Map<String, double>? precios}) async {
   const vacio = (widget: '', car: '');
   try {
     final days = await DailyStats.sync();
@@ -531,12 +536,10 @@ Future<({String widget, String car})> buildCostLines({Map<String, double>? preci
     //   etiqueta(7) km(5) euro(7).
     final w = StringBuffer()
       ..writeln('Totales' + 'km'.padLeft(5) + '\u20AC'.padLeft(7))
-      ..writeln('Hoy'.padRight(7) +
-          km(tHoy.km).padLeft(5) +
-          eur(tHoy.eur).padLeft(7))
-      ..writeln('7 dias'.padRight(7) +
-          km(t7.km).padLeft(5) +
-          eur(t7.eur).padLeft(7))
+      ..writeln(
+          'Hoy'.padRight(7) + km(tHoy.km).padLeft(5) + eur(tHoy.eur).padLeft(7))
+      ..writeln(
+          '7 dias'.padRight(7) + km(t7.km).padLeft(5) + eur(t7.eur).padLeft(7))
       ..write('Mes'.padRight(7) +
           km(tMes.km).padLeft(5) +
           eur(tMes.eur).padLeft(7));
@@ -569,7 +572,8 @@ Future<({String widget, String car})> buildCostLines({Map<String, double>? preci
 /// calculan sumando los dias de cada grupo: aplicar totalizar() sobre un
 /// agregado ya reducido no encontraria su precio, porque los precios van por
 /// dia y la clave de una semana no es la de ningun dia.
-Future<({String dias, String semanas, String meses})> buildCarSeries({Map<String, double>? precios}) async {
+Future<({String dias, String semanas, String meses})> buildCarSeries(
+    {Map<String, double>? precios}) async {
   const vacio = (dias: '', semanas: '', meses: '');
   try {
     final days = await DailyStats.sync();
@@ -584,7 +588,8 @@ Future<({String dias, String semanas, String meses})> buildCarSeries({Map<String
         (grupos[clave(dt)] ??= []).add(a);
       }
       final claves = grupos.keys.toList()..sort();
-      final recorte = claves.length > max ? claves.sublist(claves.length - max) : claves;
+      final recorte =
+          claves.length > max ? claves.sublist(claves.length - max) : claves;
       final out = <String>[];
       for (final k in recorte) {
         final g = grupos[k]!;
@@ -595,9 +600,12 @@ Future<({String dias, String semanas, String meses})> buildCarSeries({Map<String
         if (kmTot <= 0) continue;
         final kwh100 = socTot / kmTot * gBatteryKwh;
         out.add(k.split('-').last +
-            ':' + kwh100.toStringAsFixed(1) +
-            ':' + (t.hayEur ? t.eur.toStringAsFixed(2) : '') +
-            ':' + t.km.toStringAsFixed(0));
+            ':' +
+            kwh100.toStringAsFixed(1) +
+            ':' +
+            (t.hayEur ? t.eur.toStringAsFixed(2) : '') +
+            ':' +
+            t.km.toStringAsFixed(0));
       }
       return out.join(',');
     }
@@ -612,7 +620,8 @@ Future<({String dias, String semanas, String meses})> buildCarSeries({Map<String
   }
 }
 
-Future<({String d7, String mes, String ano})> buildCarTotals({Map<String, double>? precios}) async {
+Future<({String d7, String mes, String ano})> buildCarTotals(
+    {Map<String, double>? precios}) async {
   const vacio = (d7: '', mes: '', ano: '');
   try {
     final days = await DailyStats.sync();
@@ -643,7 +652,6 @@ Future<({String d7, String mes, String ano})> buildCarTotals({Map<String, double
     return vacio;
   }
 }
-
 
 /// Gasto total del vehiculo este año: cargas + lo que se haya anotado de
 /// seguro e impuesto de circulacion, siempre que la fecha anotada caiga

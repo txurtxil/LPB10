@@ -82,8 +82,9 @@ class Tarifas {
       t == TipoCarga.ac ? ac : (t == TipoCarga.dc ? dc : hpc);
 }
 
-TipoCarga clasificar(double potMaxKw) =>
-    potMaxKw <= kKwAcMax ? TipoCarga.ac : (potMaxKw < kKwHpcMin ? TipoCarga.dc : TipoCarga.hpc);
+TipoCarga clasificar(double potMaxKw) => potMaxKw <= kKwAcMax
+    ? TipoCarga.ac
+    : (potMaxKw < kKwHpcMin ? TipoCarga.dc : TipoCarga.hpc);
 
 /// Coste de una sesion con las tarifas dadas, o null si la tarifa de su
 /// tipo no esta configurada. [eficienciaAc] (0-1, energia al paquete /
@@ -105,8 +106,7 @@ double? costeSesion(SesionCarga s, Tarifas t, {double? eficienciaAc}) {
 /// la sesion. Se descartan las de energia infima (ruido).
 List<SesionCarga> detectarSesiones(List<MuestraBat> m) {
   if (m.length < 2) return const [];
-  final orden = List<MuestraBat>.from(m)
-    ..sort((a, b) => a.ts.compareTo(b.ts));
+  final orden = List<MuestraBat>.from(m)..sort((a, b) => a.ts.compareTo(b.ts));
   final out = <SesionCarga>[];
 
   List<MuestraBat> sesion = [];
@@ -164,7 +164,10 @@ List<SesionCarga> detectarSesiones(List<MuestraBat> m) {
   MuestraBat? prev;
   for (final cur in orden) {
     if (prev != null && cur.ts <= prev.ts) continue;
-    if (cargando(cur) && (prev == null || sesion.isEmpty || (cargando(prev) && cur.km == prev.km))) {
+    if (cargando(cur) &&
+        (prev == null ||
+            sesion.isEmpty ||
+            (cargando(prev) && cur.km == prev.km))) {
       sesion.add(cur);
     } else {
       cerrar();
@@ -201,10 +204,152 @@ class MesCarga {
   double kwhAc = 0, kwhDc = 0, kwhHpc = 0;
   double? coste;
   int sesiones = 0;
+  int gratuitas = 0;
+  double kwhGratis = 0;
+  double ahorroGratis = 0; // lo que habria costado por tarifa
+  double get kwhTotal => kwhAc + kwhDc + kwhHpc;
+  double? get precioMedio =>
+      (coste == null || kwhTotal <= 0) ? null : coste! / kwhTotal;
 }
 
+/// Coste real de una sesion: gratuita 0, manual anotado, o tarifa (#40).
+double? costeSesionReal(SesionCarga s, Tarifas t,
+    {Map<int, ChargeCost> costes = const {}, double? eficienciaAc}) {
+  final cc = costes[s.iniMs];
+  if (cc != null) {
+    if (cc.gratuita) return 0.0;
+    if (cc.eur != null) return cc.eur;
+    if (cc.eurKwh != null) {
+      return cc.eurKwh! * (cc.kwhCargador ?? s.energiaKwh);
+    }
+  }
+  return costeSesion(s, t, eficienciaAc: eficienciaAc);
+}
+
+/// Precio efectivo EUR/kWh de una sesion (0 si gratuita).
+double? precioSesion(SesionCarga s, Tarifas t,
+    {Map<int, ChargeCost> costes = const {}, double? eficienciaAc}) {
+  if (s.energiaKwh <= 0) return null;
+  final c = costeSesionReal(s, t, costes: costes, eficienciaAc: eficienciaAc);
+  return c == null ? null : c / s.energiaKwh;
+}
+
+enum OrdenCarga { fecha, kwh, coste, duracion, precio }
+
+List<SesionCarga> ordenarSesiones(List<SesionCarga> sesiones, OrdenCarga o,
+    {Tarifas tarifas = const Tarifas(),
+    Map<int, ChargeCost> costes = const {},
+    double? eficienciaAc}) {
+  final out = List<SesionCarga>.from(sesiones);
+  double coste(SesionCarga s) =>
+      costeSesionReal(s, tarifas, costes: costes, eficienciaAc: eficienciaAc) ??
+      -1;
+  double precio(SesionCarga s) =>
+      precioSesion(s, tarifas, costes: costes, eficienciaAc: eficienciaAc) ??
+      -1;
+  out.sort((a, b) {
+    switch (o) {
+      case OrdenCarga.fecha:
+        return b.iniMs.compareTo(a.iniMs);
+      case OrdenCarga.kwh:
+        return b.energiaKwh.compareTo(a.energiaKwh);
+      case OrdenCarga.coste:
+        return coste(b).compareTo(coste(a));
+      case OrdenCarga.duracion:
+        return (b.finMs - b.iniMs).compareTo(a.finMs - a.iniMs);
+      case OrdenCarga.precio:
+        return precio(b).compareTo(precio(a));
+    }
+  });
+  return out;
+}
+
+/// Estadisticas del bloque #41/#42 sobre sesiones ya detectadas.
+class EstadisticasCarga {
+  final int sesiones;
+  final double kwh;
+  final double? coste;
+  final double? precioMedio;
+  final double? precioMin;
+  final double? precioMax;
+  final double duracionMediaMin;
+  final double duracionTotalMin;
+  final int gratuitas;
+  final double kwhGratis;
+  final double ahorroGratis;
+  const EstadisticasCarga({
+    required this.sesiones,
+    required this.kwh,
+    required this.coste,
+    required this.precioMedio,
+    required this.precioMin,
+    required this.precioMax,
+    required this.duracionMediaMin,
+    required this.duracionTotalMin,
+    required this.gratuitas,
+    required this.kwhGratis,
+    required this.ahorroGratis,
+  });
+}
+
+EstadisticasCarga estadisticasCarga(List<SesionCarga> sesiones, Tarifas t,
+    {Map<int, ChargeCost> costes = const {}, double? eficienciaAc}) {
+  var kwh = 0.0, dur = 0.0, kwhG = 0.0, ahorro = 0.0;
+  double? coste, pMin, pMax;
+  var gratis = 0;
+  for (final s in sesiones) {
+    kwh += s.energiaKwh;
+    dur += (s.finMs - s.iniMs) / 60000.0;
+    final c = costeSesionReal(s, t, costes: costes, eficienciaAc: eficienciaAc);
+    if (c != null) coste = (coste ?? 0) + c;
+    final p = precioSesion(s, t, costes: costes, eficienciaAc: eficienciaAc);
+    if (p != null) {
+      if (pMin == null || p < pMin) pMin = p;
+      if (pMax == null || p > pMax) pMax = p;
+    }
+    if (costes[s.iniMs]?.gratuita == true) {
+      gratis++;
+      kwhG += s.energiaKwh;
+      ahorro += costeSesion(s, t, eficienciaAc: eficienciaAc) ?? 0;
+    }
+  }
+  return EstadisticasCarga(
+    sesiones: sesiones.length,
+    kwh: kwh,
+    coste: coste,
+    precioMedio: (coste == null || kwh <= 0) ? null : coste / kwh,
+    precioMin: pMin,
+    precioMax: pMax,
+    duracionMediaMin: sesiones.isEmpty ? 0 : dur / sesiones.length,
+    duracionTotalMin: dur,
+    gratuitas: gratis,
+    kwhGratis: kwhG,
+    ahorroGratis: ahorro,
+  );
+}
+
+/// Velocidad de carga en km de autonomia por hora, al consumo dado.
+double? velocidadCargaKmH(SesionCarga s, double kwh100) {
+  final h = (s.finMs - s.iniMs) / 3600000.0;
+  if (h <= 0 || kwh100 <= 0) return null;
+  return s.energiaKwh / h * 100.0 / kwh100;
+}
+
+/// Calculadora #42: kWh y km tras cargar X minutos a Y kW.
+double kwhTrasTiempo(double kw, double minutos) =>
+    (kw <= 0 || minutos <= 0) ? 0 : kw * minutos / 60.0;
+double kmTrasTiempo(double kw, double minutos, double kwh100) =>
+    kwh100 <= 0 ? 0 : kwhTrasTiempo(kw, minutos) * 100.0 / kwh100;
+
+/// Coste real de un trayecto en EUR (#41).
+double? costeTrayectoEur(double km, double? kwh100, double? eurKwh) =>
+    (km <= 0 || kwh100 == null || kwh100 <= 0 || eurKwh == null)
+        ? null
+        : km * kwh100 / 100.0 * eurKwh;
+
 /// Agrupa las sesiones por mes ('2026-09' -> totales).
-Map<String, MesCarga> agregarPorMes(List<SesionCarga> sesiones, Tarifas t, {double? eficienciaAc}) {
+Map<String, MesCarga> agregarPorMes(List<SesionCarga> sesiones, Tarifas t,
+    {double? eficienciaAc, Map<int, ChargeCost> costes = const {}}) {
   final out = <String, MesCarga>{};
   for (final s in sesiones) {
     final d = DateTime.fromMillisecondsSinceEpoch(s.finMs);
@@ -218,8 +363,13 @@ Map<String, MesCarga> agregarPorMes(List<SesionCarga> sesiones, Tarifas t, {doub
     } else {
       mes.kwhHpc += s.energiaKwh;
     }
-    final c = costeSesion(s, t, eficienciaAc: eficienciaAc);
+    final c = costeSesionReal(s, t, costes: costes, eficienciaAc: eficienciaAc);
     if (c != null) mes.coste = (mes.coste ?? 0) + c;
+    if (costes[s.iniMs]?.gratuita == true) {
+      mes.gratuitas++;
+      mes.kwhGratis += s.energiaKwh;
+      mes.ahorroGratis += costeSesion(s, t, eficienciaAc: eficienciaAc) ?? 0;
+    }
   }
   return out;
 }

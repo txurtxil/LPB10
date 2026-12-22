@@ -37,7 +37,8 @@ class ChargeCost {
     this.gratuita = false,
   });
 
-  bool get vacio => eur == null && eurKwh == null && kwhCargador == null;
+  bool get vacio =>
+      !gratuita && eur == null && eurKwh == null && kwhCargador == null;
 
   Map<String, dynamic> toMap() => {
         'ts': ts,
@@ -103,6 +104,10 @@ double? costeCarga({
   required void Function(bool estimado) marca,
 }) {
   if (manual != null) {
+    if (manual.gratuita) {
+      marca(false);
+      return 0.0;
+    }
     if (manual.eur != null) {
       marca(false);
       return manual.eur;
@@ -147,6 +152,7 @@ Future<bool> editarCosteCarga(
   final ctrlKwh = TextEditingController(
       text: actual?.kwhCargador == null ? '' : _txt(actual!.kwhCargador!));
   var tipo = actual?.tipo ?? 'casa';
+  var gratuita = actual?.gratuita ?? false;
 
   final ok = await showDialog<bool>(
     context: context,
@@ -180,9 +186,18 @@ Future<bool> editarCosteCarga(
                   ),
                 ],
               ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('Carga gratuita (0,00 EUR)'),
+                value: gratuita,
+                onChanged: (v) => setSt(() => gratuita = v ?? false),
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: ctrlEur,
+                enabled: !gratuita,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
@@ -195,6 +210,7 @@ Future<bool> editarCosteCarga(
               const SizedBox(height: 12),
               TextField(
                 controller: ctrlEurKwh,
+                enabled: !gratuita,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
@@ -235,10 +251,11 @@ Future<bool> editarCosteCarga(
   if (ok != true) return false;
   await ChargeCostStore.put(ChargeCost(
     ts: ts,
-    eur: _num(ctrlEur.text),
-    eurKwh: _num(ctrlEurKwh.text),
+    eur: gratuita ? 0.0 : _num(ctrlEur.text),
+    eurKwh: gratuita ? 0.0 : _num(ctrlEurKwh.text),
     kwhCargador: _num(ctrlKwh.text),
     tipo: tipo,
+    gratuita: gratuita,
   ));
   return true;
 }
@@ -249,5 +266,5 @@ double? _num(String s) {
   final t = s.trim().replaceAll(',', '.');
   if (t.isEmpty) return null;
   final v = double.tryParse(t);
-  return (v == null || v <= 0) ? null : v;
+  return (v == null || v < 0) ? null : v; // 0,00 es valido (#40)
 }
