@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'windows_position.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -1677,17 +1678,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return AppLocalizations.of(context)!.lastUpdatedMinutes(diff.inMinutes);
   }
 
-  // v266: true/false segun bits 1693-1696 (1 = abierta); si el modelo no
-  // reporta bits, respaldo por porcentaje (>0 = abierta). null = sin datos.
-  bool? _anyWindowOpen(VehicleStatus s) {
-    final st = [s.windowFlState, s.windowFrState, s.windowRlState, s.windowRrState];
-    if (st.any((v) => v == 1)) return true;
-    if (st.every((v) => v != null)) return false;
-    final pct = [s.windowFlPercent, s.windowFrPercent, s.windowRlPercent, s.windowRrPercent];
-    if (pct.any((v) => v != null && v > 0)) return true;
-    if (pct.every((v) => v != null)) return false;
-    return null;
-  }
+  // #44/#36: flags 1693-1696, abierta = 1 o 2 (Mate B10: 2; Z253).
+  bool? _anyWindowOpen(VehicleStatus s) => anyWindowOpen(
+        [s.windowFlState, s.windowFrState, s.windowRlState, s.windowRrState],
+        [s.windowFlPercent, s.windowFrPercent, s.windowRlPercent, s.windowRrPercent],
+      );
 
   String _chargeStateLabel(VehicleStatus s, AppLocalizations t) {
     if (s.isCharging) {
@@ -4462,6 +4457,7 @@ class _ControlsScreenState extends State<ControlsScreen> {
   bool _busy = false;
   String? _lastMessage;
   String? _armado;
+  int? _windowsCommanded; // posicion comandada %, no medida (#44)
   Timer? _armTimer;
   List<String> _registro = [];
   static const _logStore = FlutterSecureStorage();
@@ -4704,9 +4700,32 @@ class _ControlsScreenState extends State<ControlsScreen> {
                 _ActionBtn(AppLocalizations.of(context)!.actionSunshadeOpen, Icons.blinds, () => _run(AppLocalizations.of(context)!.actionSunshadeOpen, () => c.sunshadeOpen(vin, pin))),
               if (modeloSoporta(widget.vehicle.carType, kFeatSunshade))
                 _ActionBtn(AppLocalizations.of(context)!.actionSunshadeClose, Icons.blinds_closed, () => _run(AppLocalizations.of(context)!.actionSunshadeClose, () => c.sunshadeClose(vin, pin))),
-              _ActionBtn(_armado == 'windows' ? (es ? '¿Confirmar?' : 'Confirm?') : AppLocalizations.of(context)!.actionWindowsOpen, Icons.window, () => _run(AppLocalizations.of(context)!.actionWindowsOpen, () => c.windowsOpen(vin, pin), confirmId: 'windows')),
-              _ActionBtn(AppLocalizations.of(context)!.actionWindowsClose, Icons.window_outlined, () => _run(AppLocalizations.of(context)!.actionWindowsClose, () => c.windowsClose(vin, pin))),
+              for (final pct in kWindowStopsPercent)
+                _ActionBtn(
+                  _armado == 'windows$pct'
+                      ? (es ? '¿Confirmar?' : 'Confirm?')
+                      : (es ? 'Ventanillas $pct%' : 'Windows $pct%'),
+                  pct == 0 ? Icons.window_outlined : Icons.window,
+                  () => _run(
+                    es ? 'Ventanillas $pct%' : 'Windows $pct%',
+                    () async {
+                      await c.windowsToPercent(vin, pin, pct);
+                      if (mounted) setState(() => _windowsCommanded = pct);
+                    },
+                    confirmId: pct == 0 ? null : 'windows$pct',
+                  ),
+                ),
             ]),
+            if (_windowsCommanded != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 6),
+                child: Text(
+                  es
+                      ? 'Posición comandada: $_windowsCommanded% (las 4 a la vez; el coche no confirma el % medido)'
+                      : 'Commanded position: $_windowsCommanded% (all 4 together; car does not confirm measured %)',
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ),
             _sectionTitle(AppLocalizations.of(context)!.sectionSpeedLimit),
             if (_carSpeedActive != null)
               Padding(

@@ -1,4 +1,5 @@
 import 'ble/ble_key_provision.dart';
+import 'windows_position.dart';
 import 'tsp_sharecar.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -3297,6 +3298,21 @@ Future<void> answerShareInvitation(ShareInvitation inv,
       _remoteControlWithPin(vin: vin, cmdId: kCmdWindows, cmdContent: '{"value":"10"}', pin: pin, actionLabel: 'windows_open');
   Future<void> windowsClose(String vin, String pin) =>
       _remoteControlWithPin(vin: vin, cmdId: kCmdWindows, cmdContent: '{"value":"0"}', pin: pin, actionLabel: 'windows_close');
+  /// Parada discreta 0/20/50/100% (#44/#36). Lanza si no es parada valida:
+  /// mandar otro valor seria un OK falso, el coche lo ignora.
+  Future<void> windowsToPercent(String vin, String pin, int percent) {
+    final value = windowStopValue(percent);
+    if (value == null) {
+      throw ArgumentError.value(
+          percent, 'percent', 'Solo paradas 0/20/50/100');
+    }
+    return _remoteControlWithPin(
+        vin: vin,
+        cmdId: kCmdWindows,
+        cmdContent: '{"value":"$value"}',
+        pin: pin,
+        actionLabel: 'windows_$percent');
+  }
 
 
   // -- Experimental: comando de "video" (cmd_id=290). Se sospecha que puede
