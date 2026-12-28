@@ -3064,10 +3064,11 @@ class TripPointStore {
     //  - red de seguridad: si la media sale implausible, no se da dato. Un
     //    tramo con conduccion + carga sin muestrear hunde el consumo y
     //    disparaba la autonomia estimada a cifras falsas.
-    const minInterval = 8.0; // %/100km imposible por debajo
-    const maxInterval = 70.0; // %/100km imposible por encima
-    const minAvg = 12.0; // media final creible
-    const maxAvg = 70.0;
+    // Escalados por capacidad (#45 REEV 18,8 kWh).
+    final minInterval = kSegMinPct;
+    final maxInterval = kSegMaxPct;
+    final minAvg = kMinAvgPct;
+    final maxAvg = kMaxAvgPct;
     double totalKm = 0;
     double totalSocDrop = 0;
     for (var i = 1; i < points.length; i++) {

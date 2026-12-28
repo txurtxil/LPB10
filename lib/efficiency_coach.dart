@@ -11,7 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'leapmotor_engine.dart';
-import 'widget_chart.dart' show gBatteryKwh, gMaxRangeKm;
+import 'widget_chart.dart' show gBatteryKwh, gMaxRangeKm, kSegMinPct, kSegMaxPct, kMinAvgPct, kMaxAvgPct;
 
 // Estas tres se quedaron fuera cuando se creo el perfil de vehiculo: eran
 // copias privadas con otro nombre, asi que el renombrado no las cazo y esta
@@ -91,7 +91,7 @@ class _EfficiencyCoachScreenState extends State<EfficiencyCoachScreen> {
         if (kmD <= 0 || socD <= 0) continue;
         // Cordura: descartar solo tramos fisicamente imposibles.
         final pct = socD / kmD * 100;
-        if (pct < 8.0 || pct > 70.0) continue;
+        if (pct < kSegMinPct || pct > kSegMaxPct) continue;
         km += kmD;
         drop += socD;
       }
@@ -109,7 +109,7 @@ class _EfficiencyCoachScreenState extends State<EfficiencyCoachScreen> {
       _km = km;
       // Red de seguridad: media implausible => no se muestra dato.
       final avgPct = (km >= 5 && drop > 0) ? drop / km * 100 : null;
-      _media = (avgPct != null && avgPct >= 12.0 && avgPct <= 70.0)
+      _media = (avgPct != null && avgPct >= kMinAvgPct && avgPct <= kMaxAvgPct)
           ? drop * _battKwh / km
           : null;
     } catch (_) {}

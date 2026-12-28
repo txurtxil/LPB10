@@ -14,9 +14,10 @@ import 'widget_chart.dart' show gBatteryKwh, gMaxRangeKm;
 ///   - El B05 ProMax comparte bateria con el B10 pero no autonomia (482 vs
 ///     430), asi que capacidad y autonomia son campos independientes.
 ///
-/// El hibrido de autonomia extendida (C10 REEV) queda fuera a proposito: su
-/// bateria sube en marcha cuando arranca el generador, y eso rompe tanto el
-/// calculo de consumo como la deteccion de cargas.
+/// REEV (#45): perfil B10 REEV 18,8 kWh / 86 km electricos. Ojo: con el
+/// generador en marcha la bateria sube conduciendo y el consumo por caida
+/// neta de SoC sale bajo o no fiable; los umbrales ya escalan por capacidad,
+/// pero el coste electrico de esos km no es el coste total (falta gasolina).
 class VehicleProfile {
   final String id;
   final String label;
@@ -37,6 +38,7 @@ class VehicleProfile {
 const kVehicleProfiles = <VehicleProfile>[
   VehicleProfile('b10_life', 'B10 Life - 56,2 kWh - 361 km', 56.2, 361.0, chemistry: 'LFP', dcKw: 140, acKw: 11),
   VehicleProfile('b10', 'B10  ·  67,1 kWh  ·  430 km', 67.1, 430.0, chemistry: 'LFP', dcKw: 168, acKw: 11),
+  VehicleProfile('b10_reev', 'B10 REEV  ·  18,8 kWh  ·  86 km electricos', 18.8, 86.0, chemistry: 'LFP', dcKw: 46, acKw: 7),
   VehicleProfile('b05_pro', 'B05 Pro  ·  56,2 kWh  ·  401 km', 56.2, 401.0, chemistry: 'LFP'),
   VehicleProfile('b05_promax', 'B05 ProMax  ·  67,1 kWh  ·  482 km', 67.1, 482.0, chemistry: 'LFP'),
   VehicleProfile('c10_life', 'C10 Life  -  69,9 kWh  -  420 km', 69.9, 420.0, chemistry: 'LFP'),

@@ -29,6 +29,17 @@ double gMaxRangeKm = 430.0;
 // en el objetivo del B10 para siempre.
 double get kTargetKwh100 => gBatteryKwh / gMaxRangeKm * 100.0;
 
+/// Umbrales de plausibilidad en %/100 km ESCALADOS por capacidad (#45).
+/// Los historicos 8/12/70 %/100 km eran del B10 BEV 67,1 kWh; en un
+/// B10 REEV 18,8 kWh un consumo normal de 20 kWh/100 km son 106 %/100 km
+/// y el filtro 70 lo descartaba todo (consumo minimo/nulo, rutas invalidas).
+/// Se conserva el mismo limite fisico en kWh/100 km para cualquier bateria.
+double pctPer100ForKwh100(double kwh100) => kwh100 / gBatteryKwh * 100.0;
+double get kSegMinPct => pctPer100ForKwh100(5.368); // 8 % en 67,1 kWh
+double get kSegMaxPct => pctPer100ForKwh100(46.97); // 70 % en 67,1 kWh
+double get kMinAvgPct => pctPer100ForKwh100(8.052); // 12 % en 67,1 kWh
+double get kMaxAvgPct => kSegMaxPct;
+
 const _wcStorage = FlutterSecureStorage();
 const _kTripKey = 'lm_trip_points_v1';
 const _kChargeKey = 'lm_charge_history_v1';
@@ -52,7 +63,7 @@ class _DayBar {
     if (km <= 0 || socDrop <= 0) return null;
     // Red de seguridad: un dia con consumo implausible no se pinta.
     final pct = socDrop / km * 100;
-    if (pct < 12.0 || pct > 70.0) return null;
+    if (pct < kMinAvgPct || pct > kMaxAvgPct) return null;
     return socDrop * gBatteryKwh / km;
   }
 }
@@ -179,7 +190,7 @@ Future<Map<String, String>> buildWidgetExtras(
       if (socDelta <= 0) continue;
       // Cordura: descartar solo tramos fisicamente imposibles.
       final pct = socDelta / kmDelta * 100;
-      if (pct < 8.0 || pct > 70.0) continue;
+      if (pct < kSegMinPct || pct > kSegMaxPct) continue;
       bar.km += kmDelta;
       bar.socDrop += socDelta;
     }

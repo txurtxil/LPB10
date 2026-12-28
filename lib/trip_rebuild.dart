@@ -15,7 +15,7 @@
 import 'dart:convert';
 import 'car_log_bridge.dart' show DriveEventsBridge;
 import 'daily_stats.dart' show DailyStats;
-import 'widget_chart.dart' show gBatteryKwh;
+import 'widget_chart.dart' show gBatteryKwh, kSegMinPct, kSegMaxPct;
 
 const int kTripMergeGapMs = 20 * 60 * 1000;
 const int kTripApproxGapMs = 6 * 60 * 1000;
@@ -43,8 +43,7 @@ const int kCarStopMs = 5 * 60 * 1000;
 // 8h o 12h solo anade 1 ruta; a 24h empieza a mezclar trayecto con recarga
 // nocturna y el consumo sale absurdo.
 const int kTripReconstruibleGapMs = 6 * 60 * 60 * 1000;
-const double kTripMinPct = 8.0;
-const double kTripMaxPct = 70.0;
+// Umbrales escalados por capacidad (#45): kSegMinPct/kSegMaxPct.
 
 class _Pt {
   final int ts;
@@ -273,7 +272,7 @@ class TripRebuild {
     double? kwh100;
     if (kmTotal > 0 && socDrop > 0) {
       final pct = socDrop / kmTotal * 100;
-      if (pct >= kTripMinPct && pct <= kTripMaxPct) {
+      if (pct >= kSegMinPct && pct <= kSegMaxPct) {
         kwh100 = socDrop * gBatteryKwh / kmTotal;
       }
     }

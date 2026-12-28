@@ -20,7 +20,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
-import 'widget_chart.dart' show gBatteryKwh;
+import 'widget_chart.dart' show gBatteryKwh, kSegMinPct, kSegMaxPct, kMinAvgPct, kMaxAvgPct;
 
 class DayAgg {
   final String d; // 'yyyy-MM-dd', o '2026-S30' / '2026-07' si es un rollup
@@ -86,11 +86,12 @@ class DayAgg {
 
 class DailyStats {
   // Mismos umbrales que averageConsumptionPercentPer100km. Una sola verdad.
-  static const double kSegMin = 8.0; // %/100km imposible por debajo
-  static const double kSegMax = 70.0; // %/100km imposible por encima
+  // Escalados por capacidad (#45 REEV): ver widget_chart.dart.
+  static double get kSegMin => kSegMinPct;
+  static double get kSegMax => kSegMaxPct;
   static const double kMinKm = 5.0; // km minimos para dar dato
-  static const double kMinAvg = 12.0; // media final creible
-  static const double kMaxAvg = 70.0;
+  static double get kMinAvg => kMinAvgPct;
+  static double get kMaxAvg => kMaxAvgPct;
 
   static Future<Directory> _dir() async {
     final base = await getApplicationDocumentsDirectory();
