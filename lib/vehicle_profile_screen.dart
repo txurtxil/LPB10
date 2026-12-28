@@ -284,10 +284,10 @@ class _VehicleProfileScreenState extends State<VehicleProfileScreen> {
           const SizedBox(height: 24),
           Text(
             es
-                ? 'Los hibridos de autonomia extendida (C10 REEV) no estan soportados: su '
+                ? 'En un REEV el generador recarga en marcha: su '
                     'bateria sube en marcha cuando arranca el generador, y eso falsea tanto el '
                     'consumo como la deteccion de cargas.'
-                : 'Range-extender hybrids (C10 REEV) are not supported: their battery charges '
+                : 'On a REEV the generator recharges while driving: its battery charges '
                     'while driving, which breaks both consumption and charge detection.',
             style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),

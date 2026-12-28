@@ -430,6 +430,7 @@ const Map<String, String> kSignalToNamed = {
   '1178': 'batteryCurrent', '1177': 'batteryVoltage', '1197': 'dcInputFastCharge', '1149': 'chargeState',
   '1182': 'minBatteryTemp', '1186': 'batteryThermalRequest', '3736': 'chargeCompleted', '48': 'healthyChargeEnabled',
   '3260': 'expectedMileage', '2188': 'liveRemainingRange', '3257': 'maxRange', '3262': 'rangeMode',
+  '3261': 'combinedRange', '3259': 'fuelRange', '3235': 'fuelLevel',
   '1319': 'speed', '1318': 'totalMileage', '1010': 'gearStatus', '1944': 'vehicleState',
   '1480': 'parkingBrakeState', '6048': 'speedLimit', '6047': 'speedLimitUnit', '12054': 'speedLimitActive',
   '1938': 'acSwitch', '2183': 'acSetting', '2184': 'acSettingRight', '1349': 'interiorTemp',
@@ -504,6 +505,7 @@ Map<String, dynamic> mergeSignalToNamed(Map<String, dynamic> statusData) {
 
 double? _asDouble(dynamic v) => v == null ? null : (v is num ? v.toDouble() : double.tryParse(v.toString()));
 int? _asInt(dynamic v) => v == null ? null : (v is num ? v.toInt() : int.tryParse(v.toString()));
+int? _rangePositivo(dynamic v) { final n = _asInt(v); return (n != null && n > 0) ? n : null; }
 bool? _asBool(dynamic v) {
   if (v == null) return null;
   if (v is bool) return v;
@@ -647,7 +649,13 @@ class VehicleStatus {
       // no esta confirmado al 100% que sea el mismo concepto exacto que
       // "autonomia en vivo" en todos los modelos -- se usa solo como ultimo
       // recurso, cuando la senal principal no esta disponible.
-      liveRemainingRange: _asInt(m['liveRemainingRange']) ?? _asInt(m['expectedMileage']),
+      // #45 REEV: 2188 puede venir a 0 (presente, no ausente) y el ??
+      // no caia al fallback: autonomia clavada en 0. Un 0 no es autonomia
+      // creible con bateria; se prueba combinada 3261 y electrica 3260
+      // (Mate, B10 REEV real: 3260 electrica, 3261 combinada, 3259 gasolina).
+      liveRemainingRange: _rangePositivo(m['liveRemainingRange']) ??
+          _rangePositivo(m['combinedRange']) ??
+          _rangePositivo(m['expectedMileage']),
       latitude: _asDouble(m['latitude']), longitude: _asDouble(m['longitude']), acSwitch: _asBool(m['acSwitch']),
       driverDoorLockStatus: _asBool(m['driverDoorLockStatus']), bbcmBackDoorStatus: _asBool(m['bbcmBackDoorStatus']),
       sentryMode: _asInt(m['sentryMode']), totalMileage: _asInt(m['totalMileage']),
