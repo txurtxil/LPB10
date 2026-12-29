@@ -11,6 +11,7 @@ import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.chiller3.mirrormobile.Notifications
+import com.chiller3.mirrormobile.SessionLog
 
 class DisplayService : CarAppService() {
     /**
@@ -26,6 +27,9 @@ class DisplayService : CarAppService() {
         super.onCreate()
         // Fix integracion LMB10: canales de notificacion (ver CaptureService).
         Notifications(this).updateChannels()
+        // beta.83: sin esto, SessionLog.record() al llegar la superficie
+        // tumbaba el proceso (lateinit logFile, logcat Fold6 29/12).
+        SessionLog.init(this)
     }
 
     override fun onCreateSession(): Session = object : Session() {

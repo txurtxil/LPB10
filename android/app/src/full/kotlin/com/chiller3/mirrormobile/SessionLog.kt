@@ -57,6 +57,9 @@ object SessionLog {
             trimIfNeeded()
         } catch (e: IOException) {
             Log.e(TAG, "Failed to write to session log", e)
+        } catch (e: UninitializedPropertyAccessException) {
+            // beta.83: un log sin init nunca debe tumbar el espejo.
+            Log.e(TAG, "SessionLog.record before init; line dropped", e)
         }
     }
 

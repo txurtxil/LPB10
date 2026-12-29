@@ -137,7 +137,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
             is DisplayState.ParkedHaveSurface,
             is DisplayState.DrivingHaveSurface ->
                 carContext.getString(R.string.mirror_state_waiting) +
-                "\nDiag beta.82: estado=" + state.javaClass.simpleName +
+                "\nDiag beta.83: estado=" + state.javaClass.simpleName +
                 " api=" + carContext.carAppApiLevel +
                 " surface=" + ((state as? DisplayState.HaveSurfaceState)
                     ?.surfaceContainer?.let { "${it.width}x${it.height}@${it.dpi}" }
@@ -360,7 +360,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
  */
 class MirrorDiagScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template {
-        val msg = "LMB10 Espejo beta.82\n" +
+        val msg = "LMB10 Espejo beta.83\n" +
             "Version " + BuildConfig.VERSION_NAME +
             " · Car API host " + carContext.carAppApiLevel + "\n" +
             "Al pulsar Iniciar: espera unos segundos y acepta el permiso " +
