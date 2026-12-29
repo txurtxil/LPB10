@@ -86,4 +86,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     // beta.77 LMonitor solo full
     "fullImplementation"("androidx.preference:preference-ktx:1.2.1")
+    // beta.80: LMonitor original lleva app-projected (hardware proyectado:
+    // velocidad/superficie en Android Auto); la integracion lo perdio.
+    "fullImplementation"("androidx.car.app:app-projected:1.7.0")
 }

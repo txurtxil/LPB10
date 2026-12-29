@@ -30,11 +30,15 @@ class PermissionScreen(carContext: CarContext) : Screen(carContext), OnClickList
         }
 
         val template = MessageTemplate.Builder(message)
-            .setHeader(
+        if (carContext.carAppApiLevel >= 7) {
+            template.setHeader(
                 Header.Builder()
                     .setStartHeaderAction(Action.APP_ICON)
                     .build()
             )
+        } else {
+            template.setTitle("LMB10 Espejo")
+        }
 
         if (!waitingForRequest) {
             template.addAction(

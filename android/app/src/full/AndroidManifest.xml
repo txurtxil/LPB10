@@ -12,7 +12,21 @@
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="com.google.android.gms.permission.CAR_SPEED" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
     <application>
+        <!-- beta.80: LMonitor usa MapWithContentTemplate/Header (Car API 7).
+             LMB10 declaraba minCarApiLevel=1 y el host (Open Headunit)
+             negociaba nivel bajo y rechazaba la plantilla: error no
+             esperado. Solo full sube a 7; Play sigue en 1. -->
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="7"
+            tools:replace="android:value" />
         <activity
             android:name="com.chiller3.mirrormobile.mirror.CaptureRequestActivity"
             android:exported="false"

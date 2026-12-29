@@ -128,7 +128,13 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
                 carContext.getString(R.string.mirror_state_requesting)
         }
 
-        return if (message != null) {
+        return if (message != null && carContext.carAppApiLevel < 7) {
+            // Host antiguo (Open Headunit/DHU): MapWithContent exige API 7.
+            MessageTemplate.Builder(message)
+                .setTitle("LMB10 Espejo")
+                .addAction(action)
+                .build()
+        } else if (message != null) {
             MapWithContentTemplate.Builder()
                 .setActionStrip(actionStrip)
                 .setContentTemplate(
