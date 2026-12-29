@@ -35,6 +35,8 @@ class ConsumoChartScreen(carContext: CarContext) : Screen(carContext) {
     // 0 dias, 1 semanas, 2 meses. La pantalla se redibuja con invalidate().
     private var modo = 0
 
+    init { refreshOnResume() }
+
 
     override fun onGetTemplate(): Template {
         val p = HomeWidgetPlugin.getData(carContext)
@@ -103,7 +105,8 @@ class ConsumoChartScreen(carContext: CarContext) : Screen(carContext) {
                 Row.Builder()
                     .setTitle(if (es) "Ultimos 7 dias" else "Last 7 days")
                     .addText((if (avg7 != null) fmt(avg7) + " kWh/100 km" else "--") +
-                        (if (tot7.isEmpty()) "" else "\n" + tot7))
+                        (if (tot7.isEmpty()) "" else "\n" + tot7) +
+                        "\n" + carAgeText(p))
                     .build()
             )
 

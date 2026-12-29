@@ -1,4 +1,5 @@
 package com.txurtxil.lpb10
+import com.txurtxil.lpb10.BuildConfig
 
 import android.Manifest
 import android.content.Context
@@ -49,6 +50,13 @@ class DriveScreen(carContext: CarContext) : Screen(carContext) {
     private var maxAlt: Double? = null
     private var minAlt: Double? = null
     private var maxSpd = 0f
+    // beta.76: velocidad media de la sesion desde el GPS del movil
+    // (distancia integrada / tiempo; y media en movimiento >5 km/h).
+    private var sessionStartMs = System.currentTimeMillis()
+    private var distM = 0.0
+    private var movingMs = 0L
+    private var lastLoc: android.location.Location? = null
+    private var lastLocMs = 0L
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -60,6 +68,21 @@ class DriveScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private val locListener = LocationListener { loc ->
+        val ahoraMs = System.currentTimeMillis()
+        val prev = lastLoc
+        if (prev != null && ahoraMs - lastLocMs in 1..10000L) {
+            val seg = prev.distanceTo(loc).toDouble()
+            val dtS = (ahoraMs - lastLocMs) / 1000.0
+            // Descarta saltos GPS imposibles (>216 km/h de tramo).
+            if (seg / dtS < 60.0) {
+                distM += seg
+                if (loc.hasSpeed() && loc.speed * 3.6f > 5f) {
+                    movingMs += ahoraMs - lastLocMs
+                }
+            }
+        }
+        lastLoc = loc
+        lastLocMs = ahoraMs
         if (loc.hasSpeed()) {
             val k = loc.speed * 3.6f
             phoneSpeedKmh = k
@@ -132,15 +155,26 @@ class DriveScreen(carContext: CarContext) : Screen(carContext) {
         // TiresScreen); las imagenes de fila/grid salen diminutas.
         // Solo la fila API: las demas filas estrechan la zona de imagen
         // del pane; con una sola el gauge ocupa mas.
+        val elapsedH = (System.currentTimeMillis() - sessionStartMs) / 3600000.0
+        val media = if (elapsedH > 0.005 && distM > 50) distM / 1000.0 / elapsedH else null
+        val mediaMov = if (movingMs > 30000L && distM > 50)
+            distM / 1000.0 / (movingMs / 3600000.0) else null
+        val mediaTxt = when {
+            mediaMov != null -> "media en marcha %.0f · max %.0f km/h".format(mediaMov, maxSpd)
+            media != null -> "media %.0f · max %.0f km/h".format(media, maxSpd)
+            else -> "media -- · max %.0f km/h".format(maxSpd)
+        }
         val pane = Pane.Builder()
             .setImage(CarIcon.Builder(IconCompat.createWithBitmap(gauge)).build())
-            .addRow(Row.Builder().setTitle("%.0f km/h".format(speed)).addText("Velocidad").build())
-            .addRow(Row.Builder().setTitle(if (kwS.isEmpty()) "-- kW" else "$kwS kW").addText("Energia").build())
+            .addRow(Row.Builder().setTitle("%.0f km/h".format(speed)).addText(mediaTxt).build())
+            .addRow(Row.Builder().setTitle(if (kwS.isEmpty()) "-- kW" else "$kwS kW")
+                .addText(if (kwh100 == "--") "Energia" else "Energia · $kwh100 kWh/100").build())
             .addRow(Row.Builder().setTitle((if (lastAlt == null) "-- m" else "%.0f m".format(lastAlt)) + "  (+" + "%.0f".format(climb) + " / -" + "%.0f".format(descent) + " m)").addText("Altitud y desnivel").build())
-            .addRow(Row.Builder().setTitle((if (range.isEmpty()) "-- km" else range) + "  ·  " + (if (soc.isEmpty()) "--" else soc) + " %").addText("Autonomia y bateria").build())
+            .addRow(Row.Builder().setTitle((if (range.isEmpty()) "-- km" else range) + "  ·  " + (if (soc.isEmpty()) "--" else soc) + " %")
+                .addText("Autonomia y bateria · " + carAgeText(carPrefs(carContext))).build())
             .build()
         return PaneTemplate.Builder(pane)
-            .setTitle("LMB10 3.60.269-beta.10 · API " + carContext.carAppApiLevel)
+            .setTitle("LMB10 v" + BuildConfig.VERSION_NAME + " · API " + carContext.carAppApiLevel)
             .setHeaderAction(Action.BACK)
             .build()
     }
@@ -294,7 +328,12 @@ class DriveScreen(carContext: CarContext) : Screen(carContext) {
         c.drawText("ALTITUD", rx, 150f, rp(Color.rgb(150, 155, 165), 24f))
         c.drawText(if (lastAlt == null) "-- m" else "%.0f m".format(lastAlt), rx, 235f, rp(Color.WHITE, 56f, bold = true))
         c.drawText("desde inicio " + (if (startAlt == null || lastAlt == null) "--" else "%+.0f m".format(lastAlt!! - startAlt!!)), rx, 275f, rp(Color.rgb(46, 204, 168), 22f))
-        c.drawText("max %.0f km/h".format(maxSpd), rx, 310f, rp(Color.rgb(150, 155, 165), 22f))
+        val elH = (System.currentTimeMillis() - sessionStartMs) / 3600000.0
+        val medBmp = if (movingMs > 30000L && distM > 50)
+            distM / 1000.0 / (movingMs / 3600000.0)
+            else if (elH > 0.005 && distM > 50) distM / 1000.0 / elH else null
+        c.drawText("media " + (if (medBmp == null) "--" else "%.0f".format(medBmp)) +
+            " · max %.0f km/h".format(maxSpd), rx, 310f, rp(Color.rgb(150, 155, 165), 22f))
         c.drawText("CLIMA", rx, 360f, rp(Color.rgb(150, 155, 165), 24f))
         c.drawText(if (wxT.isEmpty()) "-- C" else "$wxT C", rx, 430f, rp(Color.rgb(155, 124, 255), 44f, bold = true))
         c.drawText(if (wxX.isEmpty()) "clima local" else wxX, rx, 472f, rp(Color.rgb(205, 209, 218), 24f))

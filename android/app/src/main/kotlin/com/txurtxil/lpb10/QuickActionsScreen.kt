@@ -24,19 +24,32 @@ class QuickActionsScreen(carContext: CarContext, private val page: Int = 0) : Sc
     )
 
     // Acciones utiles en el coche. Iconos: reutilizamos los vectoriales que hay.
+    // beta.76: TODAS las acciones que carQuickAction ya sabe ejecutar,
+    // paginadas de 5 en 5 + "Mas". Las que abren el coche confirman.
     private val actions = listOf(
         QA("lock", "Cerrar", R.drawable.ic_qa_lock),
         QA("unlock", "Abrir", R.drawable.ic_qa_unlock, confirm = true),
         QA("heat", "Calor", R.drawable.ic_qa_heat),
         QA("cool", "Frio", R.drawable.ic_qa_cool),
+        QA("ac_off", "Apagar clima", R.drawable.ic_car_climate),
         QA("defrost", "Desempanar", R.drawable.ic_qa_defrost),
-        QA("find", "Buscar coche", R.drawable.ic_qa_find),
+        QA("windows_close", "Cerrar ventanillas", R.drawable.ic_car_climate),
+        QA("windows_20", "Ventanillas 20 %", R.drawable.ic_car_climate, confirm = true),
+        QA("windows_50", "Ventanillas 50 %", R.drawable.ic_car_climate, confirm = true),
+        QA("windows_open", "Abrir ventanillas", R.drawable.ic_car_climate, confirm = true),
         QA("trunk", "Maletero", R.drawable.ic_qa_trunk, confirm = true),
+        QA("trunk_close", "Cerrar maletero", R.drawable.ic_qa_trunk_close),
         QA("sentry_on", "Centinela ON", R.drawable.ic_qa_sentry),
+        QA("sentry_off", "Centinela OFF", R.drawable.ic_qa_sentry),
         QA("preheat", "Precalentar", R.drawable.ic_qa_preheat),
-        QA("trunk_close", "Cerrar maletero", R.drawable.ic_qa_trunk_close, confirm = true),
+        QA("preheat_off", "Precalentar OFF", R.drawable.ic_qa_preheat),
         QA("wheel_heat", "Volante calef.", R.drawable.ic_qa_wheel),
-        QA("charger_unlock", "Liberar cargador", R.drawable.ic_qa_charger)
+        QA("find", "Buscar coche", R.drawable.ic_qa_find),
+        QA("sunshade_open", "Abrir persiana", R.drawable.ic_car_climate),
+        QA("sunshade_close", "Cerrar persiana", R.drawable.ic_car_climate),
+        QA("charger_unlock", "Liberar cargador", R.drawable.ic_qa_charger, confirm = true),
+        QA("closeall", "Cerrar todo", R.drawable.ic_qa_lock),
+        QA("openall", "Abrir todo", R.drawable.ic_qa_unlock, confirm = true)
     )
 
     private fun icon(res: Int): CarIcon =

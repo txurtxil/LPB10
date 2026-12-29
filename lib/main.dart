@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'windows_position.dart';
+import 'car_data.dart';
+import 'trip_rebuild.dart' show TripRebuild;
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -752,6 +754,8 @@ Future<bool> carQuickAction(String action) async {
       case 'sunshade_close': await c.sunshadeClose(vin, pin); break;
       case 'windows_open':   await c.windowsOpen(vin, pin); break;
       case 'windows_close':  await c.windowsClose(vin, pin); break;
+      case 'windows_20':     await c.windowsToPercent(vin, pin, 20); break;
+      case 'windows_50':     await c.windowsToPercent(vin, pin, 50); break;
       case 'closeall':
         await c.closeTrunk(vin, pin);
         await Future.delayed(const Duration(milliseconds: 1200));
@@ -2481,6 +2485,8 @@ Future<void> fetchWeatherForWidget() async {
         'wx_wind', (cur['windspeed_10m'] as num).round().toString());
     await LmWidget.saveWidgetData<String>(
         'wx_txt', wxText(cur['weathercode'] as int));
+    await LmWidget.saveWidgetData<String>(
+        'wx_ts', DateTime.now().millisecondsSinceEpoch.toString());
   } catch (_) {}
 }
 
@@ -2611,6 +2617,62 @@ Future<void> _pushToHomeWidget(VehicleStatus s) async {
        'leftRearTirePressureState', 'rightRearTirePressureState']
           .map((k) => s.raw[k]?.toString() ?? '')
           .join('|'));
+  // --- Android Auto beta.76: estado completo con semantica conocida ---
+  // Ventanillas (flags 1693-1696 + porcentaje respaldo), maletero, clima,
+  // centinela, termico, enchufe y rangos REEV. Las puertas 1277-1280 NO
+  // viajan: su semantica esta asumida sin verificar (sentry_adapter) y en
+  // el coche no se pinta como hecho lo que no consta.
+  await LmWidget.saveWidgetData<String>(
+      'windows',
+      encodeWindows(
+          [s.windowFlState, s.windowFrState, s.windowRlState, s.windowRrState],
+          [s.windowFlPercent, s.windowFrPercent, s.windowRlPercent, s.windowRrPercent]));
+  await LmWidget.saveWidgetData<String>(
+      'windows_open',
+      carTriState(anyWindowOpen(
+          [s.windowFlState, s.windowFrState, s.windowRlState, s.windowRrState],
+          [s.windowFlPercent, s.windowFrPercent, s.windowRlPercent, s.windowRrPercent])));
+  await LmWidget.saveWidgetData<String>(
+      'trunk_open', carTriState(s.bbcmBackDoorStatus));
+  await LmWidget.saveWidgetData<String>('ac_on', carTriState(s.acSwitch));
+  await LmWidget.saveWidgetData<String>('ac_set', carNumStr(s.raw['acSetting']));
+  await LmWidget.saveWidgetData<String>(
+      'sentry', s.sentryMode == null ? '' : (s.sentryMode == 1 ? '1' : '0'));
+  await LmWidget.saveWidgetData<String>(
+      'thermal',
+      s.batteryThermalRequest == null
+          ? ''
+          : (s.batteryThermalRequest == 1 ? '1' : '0'));
+  await LmWidget.saveWidgetData<String>('plugged', s.isPluggedIn ? '1' : '0');
+  await LmWidget.saveWidgetData<String>(
+      'charge_completed', carTriState(s.chargeCompleted));
+  // Rangos REEV (3260 electrica / 3261 combinada / 3259 gasolina): vacio en
+  // un electrico puro, sin inventar cifras.
+  await LmWidget.saveWidgetData<String>(
+      'range_elec', carNumStr(s.raw['expectedMileage']));
+  await LmWidget.saveWidgetData<String>(
+      'range_combined', carNumStr(s.raw['combinedRange']));
+  await LmWidget.saveWidgetData<String>(
+      'fuel_range', carNumStr(s.raw['fuelRange']));
+  // Rutas recientes con velocidad media para el coche (trip_rebuild ya
+  // calcula distancia/duracion/consumo/regen; aqui solo se codifican).
+  try {
+    final rutas = await TripRebuild.fromTrips();
+    await LmWidget.saveWidgetData<String>(
+        'car_trips',
+        encodeCarTrips([
+          for (final r in rutas)
+            CarTripLine(
+              startTs: r.startTs,
+              endTs: r.endTs,
+              km: r.km,
+              kwh100: r.kwh100,
+              aproximada: r.aproximada,
+              reconstruida: r.reconstruida,
+              regenKwh: r.regenKwh,
+            )
+        ]));
+  } catch (_) {}
   // Lista completa de rutinas para la rejilla del coche (id::nombre por linea)
   try {
     final all = await RoutineStore.load();

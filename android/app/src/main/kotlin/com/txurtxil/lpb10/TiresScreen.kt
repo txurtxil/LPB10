@@ -27,6 +27,7 @@ import es.antonborri.home_widget.HomeWidgetPlugin
  * Lienzo cuadrado: la ranura de imagen del Pane recorta los laterales.
  */
 class TiresScreen(carContext: CarContext) : Screen(carContext) {
+    init { refreshOnResume() }
 
     override fun onGetTemplate(): Template {
         val p = HomeWidgetPlugin.getData(carContext)
@@ -66,7 +67,7 @@ class TiresScreen(carContext: CarContext) : Screen(carContext) {
         pane.addRow(
             Row.Builder()
                 .setTitle(if (es) "Estado" else "Status")
-                .addText(resumen)
+                .addText(resumen + "\n" + carAgeText(p))
                 .build()
         )
 

@@ -17,6 +17,8 @@ import androidx.car.app.model.Template
 import es.antonborri.home_widget.HomeWidgetPlugin
 
 class BatteryScreen(carContext: CarContext) : Screen(carContext) {
+    init { refreshOnResume() }
+
     override fun onGetTemplate(): Template {
         val p = HomeWidgetPlugin.getData(carContext)
         val es = (p.getString("lang", "es") ?: "es").startsWith("es")
@@ -57,6 +59,19 @@ class BatteryScreen(carContext: CarContext) : Screen(carContext) {
                 .append(String.format("%.1f", cap * pct / 100f).replace('.', ','))
                 .append(" de ").append(capKwh.replace('.', ',')).append(" kWh disponibles")
         }
+        // REEV: autonomia electrica/combinada y gasolina si el coche las
+        // reporta (3260/3261/3259); en un electrico puro vienen vacias.
+        val reev = listOf(
+            p.d("range_elec").let { if (it.isEmpty()) "" else "electrica $it km" },
+            p.d("range_combined").let { if (it.isEmpty()) "" else "combinada $it km" },
+            p.d("fuel_range").let { if (it.isEmpty()) "" else "gasolina $it km" }
+        ).filter { it.isNotEmpty() }.joinToString("  \u00B7  ")
+        if (reev.isNotEmpty()) {
+            if (cargaTxt.isNotEmpty()) cargaTxt.append("\n")
+            cargaTxt.append(reev)
+        }
+        if (cargaTxt.isNotEmpty()) cargaTxt.append("\n")
+        cargaTxt.append(carAgeText(p))
         pane.addRow(Row.Builder()
             .setTitle(if (es) "Carga" else "Charge")
             .addText(cargaTxt.toString()).build())
@@ -74,6 +89,16 @@ class BatteryScreen(carContext: CarContext) : Screen(carContext) {
         }
         if (volt.isNotEmpty() && amp.isNotEmpty())
             ahora.append("\n").append(volt).append(" V  \u00B7  ").append(amp).append(" A")
+        val enchufe = when {
+            p.d("charge_completed") == "1" -> if (es) "Carga completa" else "Charge complete"
+            p.d("plugged") == "1" -> if (es) "Enchufado" else "Plugged in"
+            p.d("plugged") == "0" -> if (es) "Sin enchufar" else "Unplugged"
+            else -> ""
+        }
+        if (enchufe.isNotEmpty()) {
+            if (ahora.isNotEmpty()) ahora.append("  \u00B7  ")
+            ahora.append(enchufe)
+        }
         if (ahora.isNotEmpty()) {
             pane.addRow(Row.Builder()
                 .setTitle(if (es) "Ahora mismo" else "Right now")
@@ -91,7 +116,13 @@ class BatteryScreen(carContext: CarContext) : Screen(carContext) {
         }
         if (tInt.isNotEmpty()) {
             if (temps.isNotEmpty()) temps.append("  \u00B7  ")
-            temps.append(if (es) "interior " else "cabin ").append(tInt).append(" \u00B0C")
+            temps.append(if (es) "interior " else "cabin ").append(tInt.replace('.', ',')).append(" \u00B0C")
+        }
+        val ext = carExteriorText(p)
+        if (ext != "--") {
+            if (temps.isNotEmpty()) temps.append("\n")
+            temps.append(if (es) "exterior (clima local) " else "outside (local weather) ")
+                .append(ext)
         }
         if (temps.isNotEmpty()) {
             pane.addRow(Row.Builder()
@@ -113,6 +144,14 @@ class BatteryScreen(carContext: CarContext) : Screen(carContext) {
             if (ficha.isNotEmpty()) ficha.append("\n")
             ficha.append(if (es) "Limite de carga " else "Charge limit ").append(limite).append(" %")
             if (ventana.isNotEmpty() && ventana != "-") ficha.append("  \u00B7  ").append(ventana)
+        }
+        val odo = p.d("odometro")
+        val ultima = p.d("lastCharge")
+        if (odo.isNotEmpty() || ultima.isNotEmpty()) {
+            if (ficha.isNotEmpty()) ficha.append("\n")
+            ficha.append(listOf(
+                if (odo.isNotEmpty()) "$odo km" else "", ultima
+            ).filter { it.isNotEmpty() }.joinToString("  \u00B7  "))
         }
         if (chem == "LFP") {
             if (ficha.isNotEmpty()) ficha.append("\n")

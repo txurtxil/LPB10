@@ -40,17 +40,24 @@ data class CarCharger(
  * Politica Google: solo puntos de interes y navegacion delegada. NADA de
  * datos del vehiculo en Auto (eso es exclusivo del fabricante).
  */
-class ChargersScreen(carContext: CarContext) : Screen(carContext) {
+class ChargersScreen(
+    carContext: CarContext,
+    private val page: Int = 0,
+    precargados: List<CarCharger>? = null,
+    precargadoCache: Boolean = false
+) : Screen(carContext) {
 
-    private var loading = true
+    private var loading = precargados == null
     private var errorMsg: String? = null
-    private var chargers: List<CarCharger> = emptyList()
+    private var chargers: List<CarCharger> = precargados ?: emptyList()
 
-    init { load() }
+    init {
+        if (precargados == null) load()
+    }
 
     /// true cuando la lista que se muestra viene de la copia guardada
     /// porque la red fallo (v3.60.197). Se avisa en la primera fila.
-    private var desdeCache = false
+    private var desdeCache = precargadoCache
 
     private fun load() {
         Thread {
@@ -204,8 +211,10 @@ class ChargersScreen(carContext: CarContext) : Screen(carContext) {
             out.add(CarCharger(name, la, lo, res[0], info, kw, plazas))
         }
         out.sortBy { it.distM }
-        // El host trunca las listas a 6 items en marcha: no mandar mas.
-        return out.take(6)
+        // beta.76: se traen 12 y la pantalla pagina a 6 filas (antes
+        // Buscar + aviso cache + 6 cargadores = 8 filas y el host
+        // truncaba en marcha).
+        return out.take(12)
     }
 
     private fun chargerIcon(): CarIcon =
@@ -260,16 +269,13 @@ class ChargersScreen(carContext: CarContext) : Screen(carContext) {
     /// es valido mientras se conduce y en hosts con carApiLevel antiguo.
     private fun construirDegradada(): Template {
         val list = ItemList.Builder()
-        if (desdeCache) {
-            list.addItem(Row.Builder()
-                .setTitle("Datos guardados (sin conexion ahora)")
-                .build())
-        }
         val msg = errorMsg
         if (msg != null) {
             list.addItem(Row.Builder().setTitle(msg).build())
         } else {
-            for (c in chargers.take(6)) {
+            // 5 cargadores + "Mas" = 6 filas maximo.
+            val pageSize = 5
+            for (c in chargers.drop(page * pageSize).take(pageSize)) {
                 list.addItem(
                     Row.Builder()
                         .setTitle(c.name)
@@ -280,11 +286,18 @@ class ChargersScreen(carContext: CarContext) : Screen(carContext) {
                         .build()
                 )
             }
+            if ((page + 1) * 5 < chargers.size) {
+                list.addItem(Row.Builder().setTitle("Mas cargadores")
+                    .setOnClickListener {
+                        screenManager.push(
+                            ChargersScreen(carContext, page + 1, chargers, desdeCache))
+                    }.build())
+            }
         }
         return ListTemplate.Builder()
             .setSingleList(list.build())
             .setTitle("Cargadores cerca")
-            .setHeaderAction(Action.APP_ICON)
+            .setHeaderAction(if (page > 0) Action.BACK else Action.APP_ICON)
             .build()
     }
 
@@ -338,17 +351,15 @@ class ChargersScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val list = ItemList.Builder()
-        // v3.60.199: la busqueda de destinos va en la plantilla NORMAL (en
-        // la v198 quedo en la degradada por error de orden y nunca se veia).
+        // v3.60.199: la busqueda de destinos va en la plantilla NORMAL.
         // Categoria POI: buscar y navegar es de lo que SI se permite.
-        list.addItem(Row.Builder()
-            .setTitle("Buscar destino")
-            .setOnClickListener { screenManager.push(AutoSearchScreen(carContext)) }
-            .build())
-        if (desdeCache) {
-            list.addItem(Row.Builder()
-                .setTitle("Datos guardados (sin conexion ahora)")
-                .build())
+        // beta.76: solo en la primera pagina y el aviso de cache va en su
+        // subtitulo, para no pasar de 6 filas (Buscar + 4 + Mas).
+        if (page == 0) {
+            val buscar = Row.Builder().setTitle("Buscar destino")
+            if (desdeCache) buscar.addText("Cargadores guardados, sin conexion ahora")
+            buscar.setOnClickListener { screenManager.push(AutoSearchScreen(carContext)) }
+            list.addItem(buscar.build())
         }
         val msg = errorMsg
         if (msg != null) {
@@ -362,7 +373,9 @@ class ChargersScreen(carContext: CarContext) : Screen(carContext) {
                 list.addItem(Row.Builder().setTitle(msg).build())
             }
         } else {
-            for (c in chargers) {
+            val pageSize = if (page == 0) 4 else 5
+            val desde = if (page == 0) 0 else 4 + (page - 1) * 5
+            for (c in chargers.drop(desde).take(pageSize)) {
                 list.addItem(
                     Row.Builder()
                         .setTitle(c.name)
@@ -372,12 +385,20 @@ class ChargersScreen(carContext: CarContext) : Screen(carContext) {
                         .build()
                 )
             }
+            if (desde + pageSize < chargers.size) {
+                list.addItem(Row.Builder().setTitle("Mas cargadores")
+                    .addText("Siguientes por distancia")
+                    .setOnClickListener {
+                        screenManager.push(
+                            ChargersScreen(carContext, page + 1, chargers, desdeCache))
+                    }.build())
+            }
         }
 
         return ListTemplate.Builder()
             .setSingleList(list.build())
             .setTitle("Cargadores cerca")
-            .setHeaderAction(Action.APP_ICON)
+            .setHeaderAction(if (page > 0) Action.BACK else Action.APP_ICON)
             .build()
     }
 }

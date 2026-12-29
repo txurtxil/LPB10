@@ -1,4 +1,5 @@
 package com.txurtxil.lpb10
+import com.txurtxil.lpb10.BuildConfig
 
 import android.Manifest
 import android.content.Context
@@ -95,6 +96,7 @@ class AmbienteScreen(carContext: CarContext) : Screen(carContext) {
             }
         })
         handler.post(refresher)
+        refreshOnResume()
     }
 
     private fun d(name: String): String =
@@ -154,20 +156,38 @@ class AmbienteScreen(carContext: CarContext) : Screen(carContext) {
         val pres = if (pressureHpa == null) "-- hPa" else "%.0f hPa".format(pressureHpa)
         val interior = d("interiorTemp")
         val btemp = d("batteryTemp")
+        // Respaldo: si esta pantalla aun no tiene GPS/red, el clima local
+        // que Flutter publica en prefs (wx_*) vale igual y lleva su edad.
+        val wxT = d("wx_temp"); val wxX = d("wx_txt"); val wxW = d("wx_wind")
+        val extTxt = if (outTempTxt != "--") outTempTxt
+            else if (wxT.isNotEmpty()) wxT.replace('.', ',') + " C" else "--"
+        val extDesc = if (outTempTxt != "--") weatherTxt
+            else if (wxX.isNotEmpty()) wxX else "clima local: --"
+        val extWind = if (outTempTxt != "--") windTxt
+            else if (wxW.isNotEmpty()) "$wxW km/h" else "-- km/h"
+
         // contenido CENTRADO y lejos de los bordes (el host recorta la caja)
         c.drawText("AMBIENTE", 480f, 130f, pt(Color.rgb(150, 155, 165), 32f))
-        c.drawText(outTempTxt, 480f, 280f, pt(Color.WHITE, 110f, bold = true))
-        c.drawText(weatherTxt, 480f, 350f, pt(Color.rgb(155, 124, 255), 38f))
-        c.drawText("viento $windTxt   barometro $pres", 480f, 430f, pt(Color.rgb(205, 209, 218), 32f))
+        c.drawText(extTxt, 480f, 280f, pt(Color.WHITE, 110f, bold = true))
+        c.drawText(extDesc, 480f, 350f, pt(Color.rgb(155, 124, 255), 38f))
+        c.drawText("viento $extWind   barometro $pres", 480f, 430f, pt(Color.rgb(205, 209, 218), 32f))
         val temps = "interior " + (if (interior.isEmpty()) "--" else interior) +
             " C   bateria " + (if (btemp.isEmpty()) "--" else btemp) + " C"
         c.drawText(temps, 480f, 500f, pt(Color.rgb(150, 155, 165), 28f))
 
         val pane = Pane.Builder()
             .setImage(CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build())
-            .addRow(Row.Builder().setTitle("LMB10 3.60.269-beta.7").addText("API " + carContext.carAppApiLevel).build())
+            .addRow(Row.Builder().setTitle("LMB10 v" + BuildConfig.VERSION_NAME)
+                .addText(carAgeText(carPrefs(carContext))).build())
             .addRow(Row.Builder().setTitle(pres).addText("Presion barometrica (sensor del movil)").build())
-            .addRow(Row.Builder().setTitle("$outTempTxt · $windTxt").addText("Clima local (open-meteo)").build())
+            .addRow(Row.Builder().setTitle("$extTxt · $extWind")
+                .addText("Exterior: clima local (open-meteo), no sensor del coche" +
+                    carWxAgeText(carPrefs(carContext)).let { if (it.isEmpty()) "" else " · $it" })
+                .build())
+            .addRow(Row.Builder().setTitle(
+                "Interior " + (if (interior.isEmpty()) "--" else interior.replace('.', ',') + " C") +
+                " · bateria " + (if (btemp.isEmpty()) "--" else "$btemp C"))
+                .addText("Temperaturas del coche").build())
             .build()
         return PaneTemplate.Builder(pane)
             .setTitle("LMB10 - Ambiente")

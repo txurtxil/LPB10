@@ -14,7 +14,9 @@ import androidx.car.app.model.Template
 import androidx.core.graphics.drawable.IconCompat
 import es.antonborri.home_widget.HomeWidgetPlugin
 
-class RoutinesScreen(carContext: CarContext) : Screen(carContext) {
+class RoutinesScreen(carContext: CarContext, private val page: Int = 0) : Screen(carContext) {
+
+    init { refreshOnResume() }
 
     private var busy = false
 
@@ -66,8 +68,10 @@ class RoutinesScreen(carContext: CarContext) : Screen(carContext) {
                     .build()
             )
         } else {
-            // GridTemplate admite hasta 6 items en movimiento.
-            for (e in entries.take(6)) {
+            // GridTemplate admite hasta 6 items en movimiento: 5 + "Mas"
+            // (antes las rutinas a partir de la sexta eran inalcanzables).
+            val pageSize = 5
+            for (e in entries.drop(page * pageSize).take(pageSize)) {
                 val idx = e.indexOf("::")
                 val id = e.substring(0, idx)
                 val name = e.substring(idx + 2)
@@ -76,6 +80,17 @@ class RoutinesScreen(carContext: CarContext) : Screen(carContext) {
                         .setTitle(name)
                         .setImage(icon(iconFor(name)))
                         .setOnClickListener { run(id, name) }
+                        .build()
+                )
+            }
+            if ((page + 1) * 5 < entries.size) {
+                list.addItem(
+                    GridItem.Builder()
+                        .setTitle("Mas rutinas")
+                        .setImage(icon(R.drawable.ic_car_routine))
+                        .setOnClickListener {
+                            screenManager.push(RoutinesScreen(carContext, page + 1))
+                        }
                         .build()
                 )
             }
