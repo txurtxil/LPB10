@@ -20,9 +20,9 @@ void main() {
       expect(play, contains('BuildConfig.VERSION_NAME'));
     });
 
-    test('version beta.78', () {
+    test('version beta.79', () {
       expect(File('pubspec.yaml').readAsStringSync(),
-          contains('version: 3.60.310-beta.78+2026122904'));
+          contains('version: 3.60.311-beta.79+2026122905'));
     });
   });
 
@@ -38,7 +38,7 @@ void main() {
 
     test('ruedas: barras frente a recomendada', () {
       final s = kt('TiresScreen.kt');
-      expect(s, contains('Presion vs recomendada'));
+      expect(s, contains('Desviacion vs recomendada'));
       expect(s, contains('dibuja(valores, malas, recom, recomR)'));
     });
   });

@@ -20,8 +20,10 @@ import androidx.car.app.validation.HostValidator
  * cerrar maletero, centinela y precalentar bateria.
  * POI: cargadores cercanos y busqueda de destinos con navegacion delegada.
  *
- * Fuera a proposito: cualquier apertura, rutinas, ajuste fino y espejo
- * LMonitor (proyeccion, solo flavor full; nunca en Play).
+ * Fuera a proposito: cualquier apertura, rutinas y ajuste fino. El espejo
+ * LMonitor (proyeccion) no puede ir en Play por categoria: beta.79 deja
+ * fila visible en raiz con instrucciones honestas; el espejo funcional
+ * es el servicio LMB10 Espejo del APK full (GitHub).
  * beta.78: el usuario no veia cambio porque Conduccion/Ruedas/graficas
  * quedaron solo en full. Raiz Play reordenada con Estado, Conduccion y
  * grafica de sesion (DriveScreen) y Ruedas presion (TiresScreen) arriba.
@@ -72,9 +74,9 @@ class PlayCarMainScreen(carContext: CarContext) : Screen(carContext) {
         list.addItem(carRow("Clima", "Calor, frio, desempanar o apagar") {
             screenManager.push(PlayCarClimateScreen(carContext))
         })
-        list.addItem(carRow("Cerrar y proteger",
-            "Cerrar coche, ventanillas y maletero, centinela") {
-            screenManager.push(PlayCarSecureScreen(carContext))
+        list.addItem(carRow("Espejo LMonitor",
+            "Pantalla del movil en el coche: como abrirlo") {
+            screenManager.push(PlayLMonitorScreen(carContext))
         })
         list.addItem(carRow("Cargadores cerca", "Puntos de carga y navegacion") {
             screenManager.push(ChargersScreen(carContext))
@@ -146,13 +148,13 @@ class PlayCarStatusScreen(carContext: CarContext) : Screen(carContext) {
         ).filter { it.isNotEmpty() }.joinToString("\n")
         list.addItem(carRow("Temperaturas", temps))
 
-        list.addItem(carRow("Grafica de sesion",
-            "Velocidad, energia y altitud en tiempo real · " + carAgeText(p)) {
-            screenManager.push(DriveScreen(carContext))
-        })
         list.addItem(carRow("Ruedas presion",
             "Barras de presion frente a la recomendada") {
             screenManager.push(TiresScreen(carContext))
+        })
+        list.addItem(carRow("Cerrar y proteger",
+            "Cerrar coche, ventanillas y maletero, centinela") {
+            screenManager.push(PlayCarSecureScreen(carContext))
         })
         return ListTemplate.Builder().setSingleList(list.build())
             .setTitle("Estado del coche").setHeaderAction(Action.BACK).build()
@@ -228,5 +230,27 @@ class PlayCarSecureScreen(carContext: CarContext) : Screen(carContext) {
         })
         return ListTemplate.Builder().setSingleList(list.build())
             .setTitle("Cerrar y proteger").setHeaderAction(Action.BACK).build()
+    }
+}
+
+/** Espejo LMonitor en Play: solo instrucciones, sin proyeccion.
+ * Google no permite espejo de pantalla en la categoria IoT/POI de Play;
+ * el espejo funcional vive en el APK full como servicio "LMB10 Espejo"
+ * en el launcher de Android Auto. Esta pantalla lo dice sin prometerlo. */
+class PlayLMonitorScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+        list.addItem(carRow("En esta version de Play",
+            "Google no permite espejo de pantalla en esta categoria"))
+        list.addItem(carRow("Como abrir el espejo",
+            "Instala el APK full de LMB10 desde GitHub Releases"))
+        list.addItem(carRow("En el coche",
+            "Launcher de Android Auto: abre LMB10 Espejo"))
+        list.addItem(carRow("En el movil, parado",
+            "Acepta el permiso de captura de pantalla"))
+        list.addItem(carRow("Seguridad",
+            "El espejo se detiene al conducir; usalo parado"))
+        return ListTemplate.Builder().setSingleList(list.build())
+            .setTitle("Espejo LMonitor").setHeaderAction(Action.BACK).build()
     }
 }

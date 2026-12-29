@@ -11,14 +11,14 @@ void main() {
       expect(svc, contains('DriveScreen(carContext)'));
       expect(svc, contains('"Ruedas presion"'));
       expect(svc, contains('TiresScreen(carContext)'));
-      expect(svc, contains('"Grafica de sesion"'));
+      expect(svc, contains('"Espejo LMonitor"'));
       // sin espejo ni aperturas en Play
       expect(svc, isNot(contains('DisplayService')));
       expect(svc, isNot(contains('unlock')));
     });
-    test('version beta.78', () {
+    test('version beta.79', () {
       expect(File('pubspec.yaml').readAsStringSync(),
-          contains('version: 3.60.310-beta.78+2026122904'));
+          contains('version: 3.60.311-beta.79+2026122905'));
     });
   });
 }

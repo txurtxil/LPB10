@@ -24,7 +24,11 @@ import es.antonborri.home_widget.HomeWidgetPlugin
  * porque solo llegaba tireAlerts con los nombres de las ruedas afectadas.
  * Ahora viajan tambien tireKpa y tireState desde Dart.
  *
- * Lienzo cuadrado: la ranura de imagen del Pane recorta los laterales.
+ * Lienzo CUADRADO 960x960 con margen seguro: la ranura de imagen del
+ * Pane recorta los laterales. beta.77/78 dibujaba 960x560 (coche a la
+ * izquierda, barras a la derecha) y en el coche salia todo cortado:
+ * ese era el fallo de ruedas, no las senales (orden DI/DD/TI/TD y
+ * kPa/100=bar verificados en leapmotor_engine/main).
  */
 class TiresScreen(carContext: CarContext) : Screen(carContext) {
     init { refreshOnResume() }
@@ -181,72 +185,101 @@ class TiresScreen(carContext: CarContext) : Screen(carContext) {
         String.format("%.2f", kpa / 100f).replace('.', ',')
 
     private fun dibuja(v: List<Int?>, malas: List<Boolean>, recom: Float, recomR: Float): Bitmap {
-        val bmp = Bitmap.createBitmap(960, 560, Bitmap.Config.ARGB_8888)
+        // Cuadrado con margen: nada importante fuera de 70..890.
+        val bmp = Bitmap.createBitmap(960, 960, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
+        // Silueta centrada arriba, valores en su esquina.
         p.style = Paint.Style.STROKE
-        p.strokeWidth = 5f
+        p.strokeWidth = 6f
         p.color = Color.parseColor("#55FFFFFF")
-        c.drawRoundRect(RectF(200f, 68f, 360f, 392f), 58f, 58f, p)
-        c.drawLine(280f, 140f, 280f, 320f, p)
+        c.drawRoundRect(RectF(355f, 45f, 605f, 405f), 70f, 70f, p)
+        c.drawLine(480f, 120f, 480f, 330f, p)
 
-        val posX = listOf(160f, 400f, 160f, 400f)
-        val posY = listOf(140f, 140f, 320f, 320f)
-
+        val posX = listOf(300f, 660f, 300f, 660f)
+        val posY = listOf(135f, 135f, 330f, 330f)
         for (i in 0..3) {
             val lectura = v.getOrNull(i)
             val mala = malas.getOrNull(i) ?: false
-            val color = when {
+            p.style = Paint.Style.FILL
+            p.color = when {
                 lectura == null -> Color.parseColor("#66FFFFFF")
                 mala -> Color.parseColor("#E63946")
                 else -> Color.parseColor("#2A9D8F")
             }
-
-            p.style = Paint.Style.FILL
-            p.color = color
             c.drawRoundRect(
-                RectF(posX[i] - 26f, posY[i] - 46f, posX[i] + 26f, posY[i] + 46f), 14f, 14f, p)
-
+                RectF(posX[i] - 30f, posY[i] - 52f, posX[i] + 30f, posY[i] + 52f), 16f, 16f, p)
             p.color = Color.WHITE
             p.textAlign = Paint.Align.CENTER
             p.isFakeBoldText = true
-            p.textSize = 34f
-            c.drawText(if (lectura == null) "--" else fmtBar(lectura), posX[i], posY[i] + 82f, p)
+            p.textSize = 40f
+            val tx = if (i % 2 == 0) posX[i] - 95f else posX[i] + 95f
+            c.drawText(if (lectura == null) "--" else fmtBar(lectura), tx, posY[i] + 2f, p)
             p.isFakeBoldText = false
-            p.textSize = 20f
+            p.textSize = 24f
             p.color = Color.parseColor("#99FFFFFF")
-            c.drawText("bar", posX[i], posY[i] + 106f, p)
+            c.drawText("bar", tx, posY[i] + 34f, p)
         }
-        // beta.77: barras de presion frente a la recomendada (marca blanca).
+
+        // Barras de DESVIACION frente a la recomendada (centro = recomendada,
+        // eje -0,60..+0,60 bar): se lee de un vistazo cuanto falta/sobra.
+        // Sin recomendada guardada, barra absoluta 0..3,40 bar.
         val nombres = listOf("Del. izq.", "Del. der.", "Tra. izq.", "Tra. der.")
-        val bx0 = 540f; val bx1 = 900f
-        p.textAlign = Paint.Align.LEFT; p.isFakeBoldText = true; p.textSize = 24f
+        val bx0 = 110f; val bx1 = 850f; val centro = (bx0 + bx1) / 2f
+        p.textAlign = Paint.Align.LEFT; p.isFakeBoldText = true; p.textSize = 28f
         p.color = Color.WHITE
-        c.drawText(if (recom > 0f) "Presion vs recomendada" else "Presion (bar)", bx0, 60f, p)
+        c.drawText(
+            if (recom > 0f) "Desviacion vs recomendada (bar)" else "Presion (bar)",
+            bx0, 485f, p)
         for (i in 0..3) {
-            val y = 110f + i * 105f
+            val y = 545f + i * 105f
             val lectura = v.getOrNull(i)
             val ref = if (i >= 2 && recomR > 0f) recomR else recom
-            val maxBar = maxOf(3.4f, ref * 1.25f)
-            p.isFakeBoldText = false; p.textSize = 22f; p.color = Color.parseColor("#CCFFFFFF")
-            c.drawText(nombres[i], bx0, y - 12f, p)
+            p.isFakeBoldText = false; p.textSize = 24f
+            p.color = Color.parseColor("#CCFFFFFF")
+            c.drawText(nombres[i], bx0, y - 14f, p)
+            if (lectura != null) {
+                p.textAlign = Paint.Align.RIGHT; p.isFakeBoldText = true
+                p.color = Color.WHITE; p.textSize = 28f
+                val delta = if (ref > 0f) lectura / 100f - ref else 0f
+                val deltaTxt = if (ref > 0f)
+                    "  (" + (if (delta >= 0f) "+" else "") +
+                        String.format("%.2f", delta).replace('.', ',') + ")"
+                else ""
+                c.drawText(fmtBar(lectura) + " bar" + deltaTxt, bx1, y - 14f, p)
+                p.textAlign = Paint.Align.LEFT
+            }
             p.style = Paint.Style.FILL; p.color = Color.parseColor("#33FFFFFF")
             c.drawRoundRect(RectF(bx0, y, bx1, y + 30f), 8f, 8f, p)
             if (lectura != null) {
                 val bar = lectura / 100f
                 p.color = if (malas.getOrNull(i) == true) Color.parseColor("#E63946")
                     else Color.parseColor("#2A9D8F")
-                val fx = bx0 + (bx1 - bx0) * (bar / maxBar).coerceIn(0f, 1f)
-                c.drawRoundRect(RectF(bx0, y, fx, y + 30f), 8f, 8f, p)
-                p.color = Color.WHITE; p.isFakeBoldText = true; p.textSize = 26f
-                c.drawText(fmtBar(lectura) + " bar", bx0, y + 62f, p)
+                if (ref > 0f) {
+                    val frac = ((bar - ref) / 0.60f).coerceIn(-1f, 1f)
+                    val fx = centro + frac * (bx1 - centro)
+                    c.drawRoundRect(
+                        RectF(minOf(centro, fx), y, maxOf(centro, fx), y + 30f), 8f, 8f, p)
+                } else {
+                    val fx = bx0 + (bx1 - bx0) * (bar / 3.40f).coerceIn(0f, 1f)
+                    c.drawRoundRect(RectF(bx0, y, fx, y + 30f), 8f, 8f, p)
+                }
             }
             if (ref > 0f) {
-                val rx2 = bx0 + (bx1 - bx0) * (ref / maxBar).coerceIn(0f, 1f)
                 p.color = Color.WHITE
-                c.drawRect(rx2 - 2f, y - 6f, rx2 + 2f, y + 36f, p)
+                c.drawRect(centro - 2f, y - 6f, centro + 2f, y + 36f, p)
             }
+        }
+        if (recom > 0f) {
+            p.isFakeBoldText = false; p.textSize = 22f
+            p.color = Color.parseColor("#99FFFFFF")
+            c.drawText("-0,60", bx0, 945f, p)
+            p.textAlign = Paint.Align.CENTER
+            c.drawText("recomendada", centro, 945f, p)
+            p.textAlign = Paint.Align.RIGHT
+            c.drawText("+0,60", bx1, 945f, p)
+            p.textAlign = Paint.Align.LEFT
         }
         return bmp
     }
