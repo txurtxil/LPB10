@@ -155,7 +155,7 @@ void main() {
       ]) {
         expect(svc, contains(a), reason: a);
       }
-      expect(svc, contains('AutoSearchScreen')); // POI buscar destino
+      expect(svc, contains('ChargersScreen')); // POI cargadores (beta.78: buscar destino sale de raiz por limite 6)
       expect(svc, contains('carAgeText'));
       expect(svc, contains('refreshOnResume()'));
     });
@@ -170,8 +170,6 @@ void main() {
         'RoutinesScreen',
         'ConsumoScreen',
         'RutasScreen',
-        'TiresScreen',
-        'DriveScreen',
         'PreciosScreen',
         'QuickActionsScreen',
       ]) {
@@ -181,9 +179,9 @@ void main() {
       expect(svc, isNot(contains('"trunk"')));
     });
 
-    test('version beta.77', () {
+    test('version beta.78', () {
       final pub = File('pubspec.yaml').readAsStringSync();
-      expect(pub, contains('version: 3.60.309-beta.77+2026122903'));
+      expect(pub, contains('version: 3.60.310-beta.78+2026122904'));
     });
   });
 }

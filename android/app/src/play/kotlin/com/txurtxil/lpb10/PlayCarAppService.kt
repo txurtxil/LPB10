@@ -20,11 +20,14 @@ import androidx.car.app.validation.HostValidator
  * cerrar maletero, centinela y precalentar bateria.
  * POI: cargadores cercanos y busqueda de destinos con navegacion delegada.
  *
- * Fuera a proposito, para no romper la categoria ni la seguridad:
- * cualquier apertura del coche, rutinas (pueden contener aperturas y no
- * se puede verificar su contenido desde aqui), ajuste fino de temperatura
- * o setup en el coche, y datos de conduccion/consumo/rutas/ruedas/precio
- * de la luz (no son IoT ni POI; van solo en el flavor full).
+ * Fuera a proposito: cualquier apertura, rutinas, ajuste fino y espejo
+ * LMonitor (proyeccion, solo flavor full; nunca en Play).
+ * beta.78: el usuario no veia cambio porque Conduccion/Ruedas/graficas
+ * quedaron solo en full. Raiz Play reordenada con Estado, Conduccion y
+ * grafica de sesion (DriveScreen) y Ruedas presion (TiresScreen) arriba.
+ * Ruedas = estado del dispositivo IoT defendible; velocidad/grafica de
+ * conduccion es el riesgo de categoria en revision de produccion: esta
+ * beta va a internal, no a produccion, hasta veredicto de Google/usuario.
  * beta.76: refresco al abrir/volver y antiguedad del dato visible. */
 class PlayCarAppService : CarAppService() {
     override fun createHostValidator(): HostValidator =
@@ -58,6 +61,14 @@ class PlayCarMainScreen(carContext: CarContext) : Screen(carContext) {
         list.addItem(carRow("Estado del coche", estado) {
             screenManager.push(PlayCarStatusScreen(carContext))
         })
+        list.addItem(carRow("Conduccion y grafica",
+            "Velocidad, energia, altitud y grafica en tiempo real") {
+            screenManager.push(DriveScreen(carContext))
+        })
+        list.addItem(carRow("Ruedas presion",
+            "Presion de las 4 ruedas frente a la recomendada") {
+            screenManager.push(TiresScreen(carContext))
+        })
         list.addItem(carRow("Clima", "Calor, frio, desempanar o apagar") {
             screenManager.push(PlayCarClimateScreen(carContext))
         })
@@ -67,12 +78,6 @@ class PlayCarMainScreen(carContext: CarContext) : Screen(carContext) {
         })
         list.addItem(carRow("Cargadores cerca", "Puntos de carga y navegacion") {
             screenManager.push(ChargersScreen(carContext))
-        })
-        list.addItem(carRow("Buscar destino", "Direccion o lugar, navegar con Maps") {
-            screenManager.push(AutoSearchScreen(carContext))
-        })
-        list.addItem(carRow("Actualizar estado", "Pedir estado nuevo al coche") {
-            CarRefresh.maybe(this, force = true)
         })
         return ListTemplate.Builder().setSingleList(list.build())
             .setTitle("LMB10 v" + BuildConfig.VERSION_NAME).setHeaderAction(Action.APP_ICON).build()
@@ -141,16 +146,13 @@ class PlayCarStatusScreen(carContext: CarContext) : Screen(carContext) {
         ).filter { it.isNotEmpty() }.joinToString("\n")
         list.addItem(carRow("Temperaturas", temps))
 
-        val odo = p.d("odometro")
-        val dir = p.d("carAddress")
-        val coche = listOf(
-            if (odo.isEmpty()) "" else "$odo km",
-            dir
-        ).filter { it.isNotEmpty() }.joinToString(" · ")
-        if (coche.isNotEmpty()) list.addItem(carRow("Coche", coche))
-
-        list.addItem(carRow("Actualizar", carAgeText(p)) {
-            CarRefresh.maybe(this, force = true)
+        list.addItem(carRow("Grafica de sesion",
+            "Velocidad, energia y altitud en tiempo real · " + carAgeText(p)) {
+            screenManager.push(DriveScreen(carContext))
+        })
+        list.addItem(carRow("Ruedas presion",
+            "Barras de presion frente a la recomendada") {
+            screenManager.push(TiresScreen(carContext))
         })
         return ListTemplate.Builder().setSingleList(list.build())
             .setTitle("Estado del coche").setHeaderAction(Action.BACK).build()
