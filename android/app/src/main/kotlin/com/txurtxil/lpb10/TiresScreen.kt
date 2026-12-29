@@ -52,7 +52,7 @@ class TiresScreen(carContext: CarContext) : Screen(carContext) {
         if (hayDatos) {
             try {
                 pane.setImage(
-                    CarIcon.Builder(IconCompat.createWithBitmap(dibuja(valores, malas))).build())
+                    CarIcon.Builder(IconCompat.createWithBitmap(dibuja(valores, malas, recom, recomR))).build())
                 CarLog.log(carContext, "RUE", "bitmap ok, kpa=" + kpa.joinToString(","))
             } catch (e: Exception) {
                 CarLog.log(carContext, "RUE", "bitmap fallo: " + e)
@@ -180,20 +180,19 @@ class TiresScreen(carContext: CarContext) : Screen(carContext) {
     private fun fmtBar(kpa: Int): String =
         String.format("%.2f", kpa / 100f).replace('.', ',')
 
-    private fun dibuja(v: List<Int?>, malas: List<Boolean>): Bitmap {
-        val n = 480
-        val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+    private fun dibuja(v: List<Int?>, malas: List<Boolean>, recom: Float, recomR: Float): Bitmap {
+        val bmp = Bitmap.createBitmap(960, 560, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
         p.style = Paint.Style.STROKE
         p.strokeWidth = 5f
         p.color = Color.parseColor("#55FFFFFF")
-        c.drawRoundRect(RectF(160f, 78f, 320f, 402f), 58f, 58f, p)
-        c.drawLine(240f, 150f, 240f, 330f, p)
+        c.drawRoundRect(RectF(200f, 68f, 360f, 392f), 58f, 58f, p)
+        c.drawLine(280f, 140f, 280f, 320f, p)
 
-        val posX = listOf(120f, 360f, 120f, 360f)
-        val posY = listOf(150f, 150f, 330f, 330f)
+        val posX = listOf(160f, 400f, 160f, 400f)
+        val posY = listOf(140f, 140f, 320f, 320f)
 
         for (i in 0..3) {
             val lectura = v.getOrNull(i)
@@ -218,6 +217,36 @@ class TiresScreen(carContext: CarContext) : Screen(carContext) {
             p.textSize = 20f
             p.color = Color.parseColor("#99FFFFFF")
             c.drawText("bar", posX[i], posY[i] + 106f, p)
+        }
+        // beta.77: barras de presion frente a la recomendada (marca blanca).
+        val nombres = listOf("Del. izq.", "Del. der.", "Tra. izq.", "Tra. der.")
+        val bx0 = 540f; val bx1 = 900f
+        p.textAlign = Paint.Align.LEFT; p.isFakeBoldText = true; p.textSize = 24f
+        p.color = Color.WHITE
+        c.drawText(if (recom > 0f) "Presion vs recomendada" else "Presion (bar)", bx0, 60f, p)
+        for (i in 0..3) {
+            val y = 110f + i * 105f
+            val lectura = v.getOrNull(i)
+            val ref = if (i >= 2 && recomR > 0f) recomR else recom
+            val maxBar = maxOf(3.4f, ref * 1.25f)
+            p.isFakeBoldText = false; p.textSize = 22f; p.color = Color.parseColor("#CCFFFFFF")
+            c.drawText(nombres[i], bx0, y - 12f, p)
+            p.style = Paint.Style.FILL; p.color = Color.parseColor("#33FFFFFF")
+            c.drawRoundRect(RectF(bx0, y, bx1, y + 30f), 8f, 8f, p)
+            if (lectura != null) {
+                val bar = lectura / 100f
+                p.color = if (malas.getOrNull(i) == true) Color.parseColor("#E63946")
+                    else Color.parseColor("#2A9D8F")
+                val fx = bx0 + (bx1 - bx0) * (bar / maxBar).coerceIn(0f, 1f)
+                c.drawRoundRect(RectF(bx0, y, fx, y + 30f), 8f, 8f, p)
+                p.color = Color.WHITE; p.isFakeBoldText = true; p.textSize = 26f
+                c.drawText(fmtBar(lectura) + " bar", bx0, y + 62f, p)
+            }
+            if (ref > 0f) {
+                val rx2 = bx0 + (bx1 - bx0) * (ref / maxBar).coerceIn(0f, 1f)
+                p.color = Color.WHITE
+                c.drawRect(rx2 - 2f, y - 6f, rx2 + 2f, y + 36f, p)
+            }
         }
         return bmp
     }

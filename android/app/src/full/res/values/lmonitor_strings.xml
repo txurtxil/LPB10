@@ -1,0 +1,79 @@
+<!--
+    SPDX-FileCopyrightText: 2024-2026 Andrew Gunnerson
+    SPDX-License-Identifier: GPL-3.0-only
+-->
+<resources>
+    <!-- Preference headers -->
+    <string name="pref_header_permissions">Permissions</string>
+    <string name="pref_header_behavior">Behavior</string>
+    <string name="pref_header_launcher">Launcher</string>
+    <string name="pref_header_about">About</string>
+    <string name="pref_header_debug">Debug</string>
+
+    <!-- Main preferences -->
+    <string name="pref_missing_notifications_name">Missing notifications permission</string>
+    <string name="pref_missing_notifications_desc">Needed to keep screen mirroring process alive in a foreground service.</string>
+    <string name="pref_missing_speed_name">Missing vehicle speed permission</string>
+    <string name="pref_missing_speed_desc">Needed to stop screen mirroring when driving. Android may show this as a location request, but LMonitor receives no information besides the vehicle speed.</string>
+    <string name="pref_auto_start_name">Start mirroring automatically</string>
+    <string name="pref_auto_start_desc">Immediately request screen mirroring permissions when opening the app in Android Auto.</string>
+    <string name="pref_wake_lock_name">Keep screen on</string>
+    <string name="pref_wake_lock_desc">Prevent the screen from turning off while mirroring is active. The screen will still dim when idle.</string>
+    <string name="pref_force_horizontal_name">Force horizontal</string>
+    <string name="pref_force_horizontal_desc">Forces the whole phone into landscape orientation via a system setting, and re-applies it automatically whenever Android Auto connects. Needs the special "Modify system settings" permission, granted once on a separate screen. Turn off to restore normal auto-rotation.</string>
+    <string name="pref_stop_on_disconnect_name">Stop mirroring on disconnect</string>
+    <string name="pref_stop_on_disconnect_desc">Fully release screen capture when Android Auto disconnects. Turn off to keep the capture session running in the background so mirroring can resume without asking for permission again, at the cost of a persistent notification and battery usage while disconnected.</string>
+    <string name="pref_speed_threshold_name">Driving speed threshold</string>
+    <string name="pref_speed_threshold_desc">Screen mirroring pauses at or above this speed. Currently: %1$.3f m/s (%2$.1f km/h). Tap to cycle through presets.</string>
+    <string name="pref_width_offset_name">Width adjustment</string>
+    <string name="pref_width_offset_desc">Shrinks or expands the mirrored width in pixels to compensate for a cut-off edge or a black bar. Currently: %1$d px. Tap to cycle through presets.</string>
+    <string name="pref_height_offset_name">Height adjustment</string>
+    <string name="pref_height_offset_desc">Shrinks or expands the mirrored height in pixels to compensate for a cut-off edge or a black bar. Currently: %1$d px. Tap to cycle through presets.</string>
+    <string name="pref_open_launcher_name">Open launcher</string>
+    <string name="pref_open_launcher_desc">Show your chosen apps as a grid you can tap to launch.</string>
+    <string name="pref_choose_launcher_apps_name">Choose launcher apps</string>
+    <string name="pref_choose_launcher_apps_desc">Pick which installed apps show up in the launcher grid.</string>
+    <string name="pref_last_surface_info_name">Last display info</string>
+    <string name="pref_last_surface_info_unknown">Not available yet — connect to Android Auto once first.</string>
+    <string name="pref_version_name">Version</string>
+    <string name="pref_support_name">Support the project</string>
+    <string name="pref_support_desc">Buy me a coffee on Ko-fi.</string>
+    <string name="pref_save_logs_name">Save logs</string>
+    <string name="pref_save_logs_desc">Save logcat logs to a file.</string>
+    <string name="pref_save_session_log_name">Save session log</string>
+    <string name="pref_save_session_log_desc">Save this app\'s own driving/mirroring event log to a file. Unlike system logs, it isn\'t overwritten by other apps.</string>
+
+    <!-- Main alerts -->
+    <string name="alert_logcat_success">Successfully saved logs to %1$s</string>
+    <string name="alert_logcat_failure">Failed to save logs to %1$s: %2$s</string>
+    <string name="alert_session_log_success">Successfully saved session log to %1$s</string>
+    <string name="alert_session_log_failure">Failed to save session log to %1$s: %2$s</string>
+    <string name="alert_browser_not_found">No web browser is available.</string>
+    <string name="alert_documentsui_not_found">Android\'s builtin file manager (DocumentsUI) is unavailable.</string>
+
+    <!-- Mirror screen -->
+    <string name="mirror_bottom_unavailable">…</string>
+    <string name="mirror_button_start">Start</string>
+    <string name="mirror_button_stop">Stop</string>
+    <string name="mirror_button_exit">Exit</string>
+    <string name="mirror_state_cancelled">Capture request was cancelled</string>
+    <string name="mirror_state_driving">Not available while driving</string>
+    <string name="mirror_state_inactive">Mirroring is not active</string>
+    <string name="mirror_state_requesting">Check phone for permission request</string>
+
+    <!-- Launcher -->
+    <string name="launcher_title">Launcher</string>
+    <string name="launcher_config_title">Choose launcher apps</string>
+    <string name="launcher_empty">No apps chosen yet. Go to Settings → Choose launcher apps to pick some.</string>
+
+    <!-- Permission screen -->
+    <string name="permission_button_grant">Grant access</string>
+    <string name="permission_message_rationale">The notifications permission is required to run in the background and the vehicle speed permission is needed to prevent use while driving.</string>
+    <string name="permission_message_check_phone">Check phone for permission prompts.</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_persistent_name">Background services</string>
+    <string name="notification_channel_persistent_desc">Persistent notification for screen mirroring</string>
+    <string name="notification_mirroring_active">Screen mirroring is active</string>
+    <string name="app_name">LMB10</string>
+</resources>

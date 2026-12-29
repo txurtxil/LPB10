@@ -57,13 +57,23 @@ class DriveScreen(carContext: CarContext) : Screen(carContext) {
     private var movingMs = 0L
     private var lastLoc: android.location.Location? = null
     private var lastLocMs = 0L
+    // beta.77: historial de sesion para la grafica en tiempo real
+    // (velocidad GPS, energia nube, altitud GPS; 1 muestra/s, 10 min).
+    private val histSpd = ArrayDeque<Float>()
+    private val histKw = ArrayDeque<Float>()
+    private val histAlt = ArrayDeque<Float>()
 
     private val refresher = object : Runnable {
         override fun run() {
             ticks++
-            if (ticks % 5 == 1) CarBridge.invoke("refresh", null) { }
+            if (ticks % 15 == 1) CarBridge.invoke("refresh", null) { }
+            // muestra de sesion cada segundo para la grafica
+            histSpd.addLast(currentSpeed())
+            histKw.addLast(d("kw").toFloatOrNull() ?: 0f)
+            histAlt.addLast((lastAlt ?: 0.0).toFloat())
+            while (histSpd.size > 600) { histSpd.removeFirst(); histKw.removeFirst(); histAlt.removeFirst() }
             invalidate()
-            handler.postDelayed(this, 3000)
+            handler.postDelayed(this, 1000)
         }
     }
 
@@ -198,7 +208,7 @@ class DriveScreen(carContext: CarContext) : Screen(carContext) {
     private fun dibujaGauge(speedKmh: Float, kwS: String, soc: String,
                             rangeS: String, kwh100: String, hora: String): Bitmap {
         val w = 960
-        val h = 620
+        val h = 760
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
@@ -338,6 +348,38 @@ class DriveScreen(carContext: CarContext) : Screen(carContext) {
         c.drawText(if (wxT.isEmpty()) "-- C" else "$wxT C", rx, 430f, rp(Color.rgb(155, 124, 255), 44f, bold = true))
         c.drawText(if (wxX.isEmpty()) "clima local" else wxX, rx, 472f, rp(Color.rgb(205, 209, 218), 24f))
         c.drawText("viento " + (if (wxW.isEmpty()) "--" else wxW) + " km/h", rx, 520f, rp(Color.rgb(150, 155, 165), 24f))
+
+        // beta.77: grafica de sesion en tiempo real (ultimos 10 min).
+        // Velocidad violeta, energia verde/rojo segun signo, altitud azul.
+        val gx0 = 90f; val gx1 = 870f; val gy0 = 585f; val gy1 = 715f
+        val eje = Paint().apply { color = Color.rgb(60, 64, 74); strokeWidth = 2f; isAntiAlias = true }
+        c.drawLine(gx0, gy1, gx1, gy1, eje); c.drawLine(gx0, gy0, gx0, gy1, eje)
+        fun serie(datos: List<Float>, minV: Float, maxV: Float, color: Int) {
+            if (datos.size < 2 || maxV <= minV) return
+            val lp = Paint().apply { this.color = color; strokeWidth = 3.5f; isAntiAlias = true
+                style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+            val path = android.graphics.Path()
+            datos.forEachIndexed { i, v ->
+                val x = gx0 + (gx1 - gx0) * i / (datos.size - 1).coerceAtLeast(1)
+                val y = gy1 - (gy1 - gy0) * ((v - minV) / (maxV - minV)).coerceIn(0f, 1f)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            c.drawPath(path, lp)
+        }
+        val spdMax = maxOf(60f, histSpd.maxOrNull() ?: 60f)
+        serie(histSpd.toList(), 0f, spdMax, Color.rgb(155, 124, 255))
+        val kwMax = maxOf(40f, histKw.maxOfOrNull { kotlin.math.abs(it) } ?: 40f)
+        serie(histKw.toList(), -kwMax, kwMax, Color.rgb(46, 204, 168))
+        val altVals = histAlt.filter { it != 0f }
+        if (altVals.size > 2) serie(histAlt.toList(),
+            (altVals.minOrNull() ?: 0f) - 5f, (altVals.maxOrNull() ?: 0f) + 5f,
+            Color.rgb(90, 170, 255))
+        val leg = Paint().apply { textSize = 21f; isAntiAlias = true; textAlign = Paint.Align.LEFT }
+        leg.color = Color.rgb(155, 124, 255); c.drawText("velocidad", gx0, gy0 - 12f, leg)
+        leg.color = Color.rgb(46, 204, 168); c.drawText("energia kW", gx0 + 150f, gy0 - 12f, leg)
+        leg.color = Color.rgb(90, 170, 255); c.drawText("altitud", gx0 + 310f, gy0 - 12f, leg)
+        leg.color = Color.rgb(150, 155, 165); leg.textAlign = Paint.Align.RIGHT
+        c.drawText("sesion " + histSpd.size + " s", gx1, gy0 - 12f, leg)
 
         return bmp
     }

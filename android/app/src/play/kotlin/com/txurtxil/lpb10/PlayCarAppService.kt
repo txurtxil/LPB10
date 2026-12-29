@@ -1,4 +1,5 @@
 package com.txurtxil.lpb10
+import com.txurtxil.lpb10.BuildConfig
 
 import android.content.Intent
 import androidx.car.app.CarAppService
@@ -74,7 +75,7 @@ class PlayCarMainScreen(carContext: CarContext) : Screen(carContext) {
             CarRefresh.maybe(this, force = true)
         })
         return ListTemplate.Builder().setSingleList(list.build())
-            .setTitle("LMB10").setHeaderAction(Action.APP_ICON).build()
+            .setTitle("LMB10 v" + BuildConfig.VERSION_NAME).setHeaderAction(Action.APP_ICON).build()
     }
 }
 

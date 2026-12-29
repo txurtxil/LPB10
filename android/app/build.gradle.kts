@@ -84,4 +84,6 @@ dependencies {
     // directamente para encadenar el sondeo cada 90s durante la conduccion,
     // asi que hace falta declararla aqui tambien.
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // beta.77 LMonitor solo full
+    "fullImplementation"("androidx.preference:preference-ktx:1.2.1")
 }
