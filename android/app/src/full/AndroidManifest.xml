@@ -22,10 +22,10 @@
         <!-- beta.80: LMonitor usa MapWithContentTemplate/Header (Car API 7).
              LMB10 declaraba minCarApiLevel=1 y el host (Open Headunit)
              negociaba nivel bajo y rechazaba la plantilla: error no
-             esperado. Solo full sube a 7; Play sigue en 1. -->
+             esperado. beta.82: vuelve a 1, forzar 7 dejo LMB10 y Espejo negros en Open Headunit. -->
         <meta-data
             android:name="androidx.car.app.minCarApiLevel"
-            android:value="7"
+            android:value="1"
             tools:replace="android:value" />
         <activity
             android:name="com.chiller3.mirrormobile.mirror.CaptureRequestActivity"

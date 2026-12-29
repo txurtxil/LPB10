@@ -10,7 +10,7 @@ import android.util.Log
 import android.view.Display
 import androidx.car.app.CarContext
 import androidx.car.app.SurfaceContainer
-import androidx.core.app.ActivityOptionsCompat
+import android.app.ActivityOptions
 import com.chiller3.mirrormobile.Preferences
 
 /**
@@ -173,8 +173,11 @@ sealed interface DisplayState {
                     Intent(carContext, CaptureRequestActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                     },
-                    ActivityOptionsCompat
-                        .makeBasic()
+                    // beta.82: ActivityOptions de plataforma (el Compat de
+                    // LMB10 no trae setLaunchDisplayId y por eso se perdio
+                    // del original): dialogo en la pantalla del movil.
+                    ActivityOptions.makeBasic()
+                        .setLaunchDisplayId(Display.DEFAULT_DISPLAY)
                         .toBundle(),
                 )
 

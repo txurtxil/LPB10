@@ -38,6 +38,7 @@ import com.chiller3.mirrormobile.Preferences
 import com.chiller3.mirrormobile.SessionLog
 import com.chiller3.mirrormobile.extension.canWriteSystemSettings
 import com.chiller3.mirrormobile.extension.forceLandscapeRotation
+import com.txurtxil.lpb10.BuildConfig
 import com.txurtxil.lpb10.R
 
 class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver,
@@ -135,7 +136,13 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
             is DisplayState.DrivingHaveService,
             is DisplayState.ParkedHaveSurface,
             is DisplayState.DrivingHaveSurface ->
-                carContext.getString(R.string.mirror_state_waiting)
+                carContext.getString(R.string.mirror_state_waiting) +
+                "\nDiag beta.82: estado=" + state.javaClass.simpleName +
+                " api=" + carContext.carAppApiLevel +
+                " surface=" + ((state as? DisplayState.HaveSurfaceState)
+                    ?.surfaceContainer?.let { "${it.width}x${it.height}@${it.dpi}" }
+                    ?: "sin-surface") +
+                " velocidadValida=" + haveValidSpeed
             is DisplayState.CancelledHaveService,
             is DisplayState.Cancelled ->
                 carContext.getString(R.string.mirror_state_cancelled)
@@ -342,5 +349,35 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
         Log.d(TAG, "Stop button pressed")
 
         state = state.getTransition(DisplayState.StopMirroring::class.java).stopMirroring()
+    }
+}
+
+/**
+ * beta.82: pantalla de diagnostico VISIBLE (MessageTemplate, API 1) antes
+ * del espejo. Si esto se ve en Open Headunit y el espejo no, la plantilla
+ * principal esta bien y el fallo queda aislado a la superficie de
+ * navegacion o a la captura recursiva en el mismo dispositivo.
+ */
+class MirrorDiagScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val msg = "LMB10 Espejo beta.82\n" +
+            "Version " + BuildConfig.VERSION_NAME +
+            " · Car API host " + carContext.carAppApiLevel + "\n" +
+            "Al pulsar Iniciar: espera unos segundos y acepta el permiso " +
+            "de captura en el movil, parado.\n" +
+            "Si tras aceptar queda negro en Open Headunit (mismo movil), " +
+            "es la captura recursiva de su propia pantalla: en el coche, " +
+            "con la pantalla separada, es donde debe lucir."
+        return MessageTemplate.Builder(msg)
+            .setTitle("LMB10 Espejo · diagnostico")
+            .addAction(
+                Action.Builder()
+                    .setTitle("Iniciar espejo")
+                    .setOnClickListener {
+                        screenManager.push(DisplayScreen(carContext))
+                    }
+                    .build()
+            )
+            .build()
     }
 }

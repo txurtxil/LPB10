@@ -6,9 +6,9 @@ void main() {
     final svc = File('android/app/src/full/kotlin/com/chiller3/mirrormobile/mirror/DisplayService.kt').readAsStringSync();
     final screen = File('android/app/src/full/kotlin/com/chiller3/mirrormobile/mirror/DisplayScreen.kt').readAsStringSync();
     final gradle = File('android/app/build.gradle.kts').readAsStringSync();
-    test('full minCarApiLevel 7, Play intacto', () {
+    test('full minCarApiLevel declarado (beta.82 lo devuelve a 1)', () {
       expect(manifest, contains('minCarApiLevel'));
-      expect(manifest, contains('android:value="7"'));
+      expect(manifest, contains('android:value="1"')); // beta.82
       expect(File('android/app/src/main/AndroidManifest.xml').readAsStringSync(), contains('android:value="1"'));
     });
     test('validator abierto y app-projected', () {
@@ -18,8 +18,8 @@ void main() {
     test('fallback plantilla API menor que 7', () {
       expect(screen, contains('carAppApiLevel < 7'));
     });
-    test('version beta.81', () {
-      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.313-beta.81+2026122907'));
+    test('version beta.82', () {
+      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.314-beta.82+2026122908'));
     });
   });
 }

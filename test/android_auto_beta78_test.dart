@@ -16,9 +16,9 @@ void main() {
       expect(svc, isNot(contains('DisplayService')));
       expect(svc, isNot(contains('unlock')));
     });
-    test('version beta.81', () {
+    test('version beta.82', () {
       expect(File('pubspec.yaml').readAsStringSync(),
-          contains('version: 3.60.313-beta.81+2026122907'));
+          contains('version: 3.60.314-beta.82+2026122908'));
     });
   });
 }
