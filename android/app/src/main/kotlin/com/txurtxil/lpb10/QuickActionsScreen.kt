@@ -14,7 +14,7 @@ import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
 import androidx.core.graphics.drawable.IconCompat
 
-class QuickActionsScreen(carContext: CarContext) : Screen(carContext) {
+class QuickActionsScreen(carContext: CarContext, private val page: Int = 0) : Screen(carContext) {
 
     private data class QA(
         val action: String,
@@ -44,7 +44,9 @@ class QuickActionsScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         val list = ItemList.Builder()
-        for (qa in actions) {
+        val pageSize = 5
+        val from = page * pageSize
+        for (qa in actions.drop(from).take(pageSize)) {
             list.addItem(
                 GridItem.Builder()
                     .setTitle(qa.label)
@@ -52,6 +54,11 @@ class QuickActionsScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener { fire(qa) }
                     .build()
             )
+        }
+        if (from + pageSize < actions.size) {
+            list.addItem(GridItem.Builder().setTitle("Mas acciones")
+                .setOnClickListener { screenManager.push(QuickActionsScreen(carContext, page + 1)) }
+                .build())
         }
         return GridTemplate.Builder()
             .setSingleList(list.build())

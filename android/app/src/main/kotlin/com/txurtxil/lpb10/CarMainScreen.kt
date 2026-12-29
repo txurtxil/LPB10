@@ -49,14 +49,6 @@ class CarMainScreen(carContext: CarContext) : Screen(carContext) {
         )
 
 
-        list.addItem(
-            Row.Builder()
-                .setTitle("Ambiente")
-                .addText("Barometro, clima local, temperaturas")
-                .setBrowsable(true)
-                .setOnClickListener { screenManager.push(AmbienteScreen(carContext)) }
-                .build()
-        )
 
         list.addItem(
             Row.Builder()
@@ -68,15 +60,6 @@ class CarMainScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
         )
 
-        list.addItem(
-            Row.Builder()
-                .setTitle("Ruedas")
-                .addText("Estado de las 4 ruedas")
-                .setImage(icon(R.drawable.ic_car_tire))
-                .setBrowsable(true)
-                .setOnClickListener { screenManager.push(TiresScreen(carContext)) }
-                .build()
-        )
 
         // v-next (2026-11-07, issue #15): esta variante NO va por Play, asi
         // que el criterio PF-1 ya no aplica: re-enlazamos las pantallas.
@@ -98,23 +81,26 @@ class CarMainScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
         )
 
+
+        // Beta.75: raiz maxima 6 filas. El host rechaza en silencio
+        // ListTemplate con mas de 6 en marcha (canon 27-nov).
+
+
         list.addItem(
             Row.Builder()
-                .setTitle("Rutinas")
-                .addText("Ejecutar rutinas guardadas")
+                .setTitle("Cargadores cerca")
+                .addText("Puntos de carga y navegacion")
                 .setBrowsable(true)
-                .setOnClickListener { screenManager.push(RoutinesScreen(carContext)) }
+                .setOnClickListener { screenManager.push(ChargersScreen(carContext)) }
                 .build()
         )
 
-        // "Cargadores cerca" FUERA del hub del coche (owner 7-nov): no
-        // merece la pena en Auto; sigue en la app del movil. ChargersScreen
-        // queda en el codigo por si se reactiva.
-
         list.addItem(
             Row.Builder()
-                .setTitle("LMB10 · SurferRule")
-                .addText("github.com/txurtxil/LPB10")
+                .setTitle("Mas")
+                .addText("Ambiente, ruedas y rutinas")
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(CarMoreScreen(carContext)) }
                 .build()
         )
 
@@ -123,5 +109,23 @@ class CarMainScreen(carContext: CarContext) : Screen(carContext) {
             .setTitle("LMB10 v" + BuildConfig.VERSION_NAME)
             .setHeaderAction(Action.APP_ICON)
             .build()
+    }
+}
+
+
+class CarMoreScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+        list.addItem(Row.Builder().setTitle("Ambiente")
+            .addText("Barometro, clima local, temperaturas").setBrowsable(true)
+            .setOnClickListener { screenManager.push(AmbienteScreen(carContext)) }.build())
+        list.addItem(Row.Builder().setTitle("Ruedas")
+            .addText("Estado de las 4 ruedas").setBrowsable(true)
+            .setOnClickListener { screenManager.push(TiresScreen(carContext)) }.build())
+        list.addItem(Row.Builder().setTitle("Rutinas")
+            .addText("Ejecutar rutinas guardadas").setBrowsable(true)
+            .setOnClickListener { screenManager.push(RoutinesScreen(carContext)) }.build())
+        return ListTemplate.Builder().setSingleList(list.build())
+            .setTitle("Mas").setHeaderAction(Action.BACK).build()
     }
 }

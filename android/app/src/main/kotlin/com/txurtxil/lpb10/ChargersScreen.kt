@@ -61,7 +61,7 @@ class ChargersScreen(carContext: CarContext) : Screen(carContext) {
                 // Diagnostico (v3.60.192): la pantalla raiz no logueaba nada,
                 // asi que el carlog no distinguia "sin posicion" de "sin
                 // cargadores" de "Overpass caido". Ahora cada estado deja rastro.
-                CarLog.log(carContext, "SERVICE", "load posicion lat=" + lat + " lon=" + lon)
+                CarLog.log(carContext, "SERVICE", "load posicion presente=" + (lat != null && lon != null))
                 if (lat == null || lon == null) {
                     errorMsg = "Sin posicion. Abre LMB10 en el movil una vez."
                 } else {
