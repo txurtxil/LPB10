@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.SharedPreferences
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
@@ -46,6 +48,22 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
     }
 
     private val prefs = Preferences(carContext)
+    // beta.81: Open Headunit/DHU no entregan velocidad del coche. Sin esto
+    // el estado inicial DrivingInitial asumia conduciendo para siempre:
+    // plantilla de navegacion negra, sin mensaje ni boton. Si en 4 s no
+    // llega una velocidad valida, se asume parado y se pide captura; si
+    // luego llega velocidad real >= umbral, StartDriving para el espejo.
+    private var haveValidSpeed = false
+    private val speedTimeoutHandler = Handler(Looper.getMainLooper())
+    private val speedTimeout = Runnable {
+        if (!haveValidSpeed) {
+            Log.w(TAG, "No valid car speed in 4s; assuming parked (Open Headunit/DHU)")
+            SessionLog.record("speed timeout -> parked")
+            state.getTransitionOrNull(DisplayState.StopDriving::class.java)
+                ?.stopDriving(carContext, prefs.autoStart)
+                ?.let { state = it }
+        }
+    }
     private val appManager = carContext.getCarService(AppManager::class.java)
     private val carInfo = carContext.getCarService(CarHardwareManager::class.java).carInfo
     private var state: DisplayState = DisplayState.DrivingInitial
@@ -109,14 +127,15 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
 
         val message = when (state) {
             // Don't show any message while loading or while mirroring.
+            is DisplayState.Mirroring ->
+                null
             DisplayState.ParkedInitial,
             DisplayState.DrivingInitial,
             is DisplayState.ParkedHaveService,
             is DisplayState.DrivingHaveService,
             is DisplayState.ParkedHaveSurface,
-            is DisplayState.DrivingHaveSurface,
-            is DisplayState.Mirroring ->
-                null
+            is DisplayState.DrivingHaveSurface ->
+                carContext.getString(R.string.mirror_state_waiting)
             is DisplayState.CancelledHaveService,
             is DisplayState.Cancelled ->
                 carContext.getString(R.string.mirror_state_cancelled)
@@ -173,6 +192,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
     override fun onDestroy(owner: LifecycleOwner) {
         Log.d(TAG, "onDestroy()")
 
+        speedTimeoutHandler.removeCallbacks(speedTimeout)
         unregisterSpeedListener()
 
         if (prefs.stopOnDisconnect) {
@@ -200,6 +220,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
     private fun registerSpeedListener() {
         try {
             carInfo.addSpeedListener(carContext.mainExecutor, this)
+            speedTimeoutHandler.postDelayed(speedTimeout, 4000)
         } catch (e: HostException) {
             // When Android Auto is disconnected from the host, this can fail even though the screen
             // hasn't been destroyed yet.
@@ -283,13 +304,16 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
     override fun onCarDataAvailable(data: Speed) {
         Log.d(TAG, "Speed: $data")
 
-        val isDriving = if (data.displaySpeedMetersPerSecond.status == CarValue.STATUS_SUCCESS) {
-            data.displaySpeedMetersPerSecond.value!! >= prefs.speedThreshold
-        } else {
+        if (data.displaySpeedMetersPerSecond.status != CarValue.STATUS_SUCCESS) {
+            // beta.81: sin velocidad valida no asumir conduciendo (negro
+            // eterno en Open Headunit); el timeout de 4 s decide parado.
             Log.w(TAG, "Speed not available: $data")
-            // Assume that we're driving if we don't know.
-            true
+            return
         }
+        haveValidSpeed = true
+        speedTimeoutHandler.removeCallbacks(speedTimeout)
+        val isDriving =
+            data.displaySpeedMetersPerSecond.value!! >= prefs.speedThreshold
 
         val newState = if (isDriving) {
             state.getTransitionOrNull(DisplayState.StartDriving::class.java)?.startDriving()

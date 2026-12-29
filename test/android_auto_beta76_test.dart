@@ -179,9 +179,9 @@ void main() {
       expect(svc, isNot(contains('"trunk"')));
     });
 
-    test('version beta.80', () {
+    test('version beta.81', () {
       final pub = File('pubspec.yaml').readAsStringSync();
-      expect(pub, contains('version: 3.60.312-beta.80+2026122906'));
+      expect(pub, contains('version: 3.60.313-beta.81+2026122907'));
     });
   });
 }

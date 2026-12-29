@@ -58,6 +58,7 @@
     <string name="mirror_button_exit">Salir</string>
     <string name="mirror_state_cancelled">Solicitud de captura cancelada</string>
     <string name="mirror_state_driving">No disponible mientras conduces</string>
+    <string name="mirror_state_waiting">Esperando al coche… Si no llega la velocidad (Open Headunit), en unos segundos se pedirá el permiso de captura en el móvil.</string>
     <string name="mirror_state_inactive">El mirroring no está activo</string>
     <string name="mirror_state_requesting">Revisa el móvil para conceder el permiso</string>
 

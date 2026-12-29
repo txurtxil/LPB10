@@ -58,6 +58,7 @@
     <string name="mirror_button_exit">Exit</string>
     <string name="mirror_state_cancelled">Capture request was cancelled</string>
     <string name="mirror_state_driving">Not available while driving</string>
+    <string name="mirror_state_waiting">Waiting for the car… If no speed arrives (Open Headunit), screen capture permission will be requested on the phone in a few seconds.</string>
     <string name="mirror_state_inactive">Mirroring is not active</string>
     <string name="mirror_state_requesting">Check phone for permission request</string>
 
