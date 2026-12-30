@@ -22,6 +22,7 @@ class MainActivity : FlutterActivity() {
     private val rawbtPackage = "ru.a402d.rawbtprinter"
     private val btChannel = "lmb10/btcar"
     private val backupChannel = "lmb10/backup"
+    private val mirrorChannel = "lmb10/mirror"
     private var pendingFolderPick: MethodChannel.Result? = null
     private val widgetCmdChannelName = "lmb10/widgetcmd"
     private var widgetCmdToDart: MethodChannel? = null
@@ -67,6 +68,20 @@ class MainActivity : FlutterActivity() {
             widgetCmdToDart?.invokeMethod("widgetCmd", cmd)
         }
 
+        // beta.85: acceso a "LMB10 Espejo ajustes" desde Ajustes de la
+        // app principal. La activity solo existe en flavor full; en Play
+        // (IoT+POI, sin espejo) available=false y open=false, y Dart
+        // explica honestamente que el espejo va en el APK full.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, mirrorChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "mirrorSettingsAvailable" ->
+                        result.success(mirrorSettingsAvailable())
+                    "openMirrorSettings" -> result.success(openMirrorSettings())
+                    else -> result.notImplemented()
+                }
+            }
+
         // v239: backup programado en carpeta SAF elegida por el usuario.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, backupChannel)
             .setMethodCallHandler { call, result ->
@@ -84,6 +99,25 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun mirrorSettingsIntent(): Intent =
+        Intent().setClassName(
+            packageName,
+            "com.chiller3.mirrormobile.mirror.MirrorSettingsActivity")
+
+    private fun mirrorSettingsAvailable(): Boolean = try {
+        packageManager.getActivityInfo(mirrorSettingsIntent().component!!, 0)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun openMirrorSettings(): Boolean = try {
+        startActivity(mirrorSettingsIntent())
+        true
+    } catch (e: Exception) {
+        false
     }
 
     private var pendingBtPermission: MethodChannel.Result? = null

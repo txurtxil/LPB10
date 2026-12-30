@@ -19,8 +19,8 @@ void main() {
     test('activacion solo parado con aviso', () {
       expect(screen, contains('activa el espejo solo parado'));
     });
-    test('version beta.84', () {
-      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.316-beta.84+2026123001'));
+    test('version beta.85', () {
+      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.317-beta.85+2026123002'));
     });
   });
 }

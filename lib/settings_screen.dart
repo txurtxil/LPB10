@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'car_log_screen.dart';
 import 'car_bt_screen.dart';
@@ -50,6 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _geoHome = false;
   bool _pvpcAlert = true;
   bool _loading = true;
+  bool _mirrorDisponible = false;
   int _backupDias = 1;
   String? _backupFolder;
 
@@ -66,7 +68,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final d = Platform.isIOS ? await IosDriveDetector.estaActivo() : false;
     final g = await geoHomeActivo();
     final pa = await pvpcAlertActivo();
-    setState(() { _showMap = v; _hasCert = c; _iosDrive = d; _geoHome = g; _pvpcAlert = pa; _loading = false; });
+    var mirror = false;
+    if (Platform.isAndroid) {
+      try {
+        mirror = await const MethodChannel('lmb10/mirror')
+                .invokeMethod<bool>('mirrorSettingsAvailable') ??
+            false;
+      } catch (_) {
+        mirror = false;
+      }
+    }
+    setState(() { _showMap = v; _hasCert = c; _iosDrive = d; _geoHome = g; _pvpcAlert = pa; _mirrorDisponible = mirror; _loading = false; });
   }
 
   /// Activa la geocerca guardando la posicion actual como "casa". Pide el
@@ -237,6 +249,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// beta.85: abre "LMB10 Espejo ajustes" (solo flavor full). En Play/iOS
+  /// no existe: dialogo honesto, el espejo no puede ir en Play por
+  /// categoria IoT+POI y solo va en el APK full de GitHub.
+  Future<void> _abrirEspejo() async {
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    var ok = false;
+    if (Platform.isAndroid) {
+      try {
+        ok = await const MethodChannel('lmb10/mirror')
+                .invokeMethod<bool>('openMirrorSettings') ??
+            false;
+      } catch (_) {
+        ok = false;
+      }
+    }
+    if (ok || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(es ? 'Espejo LMonitor' : 'LMonitor mirror'),
+        content: Text(es
+            ? 'Esta version no lleva el espejo: en Google Play la app va en categoria IoT+POI y el espejo/proyeccion no cabe. El espejo solo va en el APK full de GitHub (instalar con KingInstaller para que Android Auto lo muestre en el coche).'
+            : 'This version has no mirror: on Google Play the app is IoT+POI category and mirroring/projection does not fit. The mirror only ships in the full APK from GitHub (install with KingInstaller so Android Auto shows it in the car).'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(es ? 'Entendido' : 'Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -245,6 +290,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.screen_share_outlined),
+                  title: Text(Localizations.localeOf(context).languageCode == 'es'
+                      ? 'Espejo LMonitor'
+                      : 'LMonitor mirror'),
+                  subtitle: Text(_mirrorDisponible
+                      ? (Localizations.localeOf(context).languageCode == 'es'
+                          ? 'Ajustes del espejo: tactil, launcher de apps, inicio automatico y diagnostico.'
+                          : 'Mirror settings: touch, app launcher, auto start and diagnostics.')
+                      : (Localizations.localeOf(context).languageCode == 'es'
+                          ? 'No incluido en esta version de Play: el espejo solo va en el APK full de GitHub.'
+                          : 'Not included in this Play version: the mirror only ships in the full APK from GitHub.')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _abrirEspejo,
+                ),
+                const Divider(),
                 SwitchListTile(
                   value: _showMap,
                   title: const Text('Mostrar ubicacion en el dashboard'),
