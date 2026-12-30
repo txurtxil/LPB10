@@ -22,9 +22,9 @@ void main() {
       expect(svc, isNot(contains('DisplayService')));
       expect(svc, contains('"Cerrar y proteger"'));
     });
-    test('version beta.83', () {
+    test('version beta.84', () {
       expect(File('pubspec.yaml').readAsStringSync(),
-          contains('version: 3.60.315-beta.83+2026122909'));
+          contains('version: 3.60.316-beta.84+2026123001'));
     });
   });
 }

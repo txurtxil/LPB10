@@ -77,4 +77,5 @@
     <string name="notification_channel_persistent_desc">Persistent notification for screen mirroring</string>
     <string name="notification_mirroring_active">Screen mirroring is active</string>
     <string name="app_name">LMB10</string>
+    <string name="mirror_touch_desc">Lets you tap and swipe on the car screen to control the phone while mirroring. Does not read screen content.</string>
 </resources>

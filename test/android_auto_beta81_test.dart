@@ -11,8 +11,8 @@ void main() {
     test('pantalla de espera visible, no negro', () {
       expect(screen, contains('mirror_state_waiting'));
     });
-    test('version beta.83', () {
-      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.315-beta.83+2026122909'));
+    test('version beta.84', () {
+      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.316-beta.84+2026123001'));
     });
   });
 }

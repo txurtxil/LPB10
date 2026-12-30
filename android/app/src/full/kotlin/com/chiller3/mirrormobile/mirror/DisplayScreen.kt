@@ -40,6 +40,8 @@ import com.chiller3.mirrormobile.extension.canWriteSystemSettings
 import com.chiller3.mirrormobile.extension.forceLandscapeRotation
 import com.txurtxil.lpb10.BuildConfig
 import com.txurtxil.lpb10.R
+import android.view.WindowManager
+import kotlin.math.abs
 
 class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver,
     SharedPreferences.OnSharedPreferenceChangeListener, ServiceConnection, CaptureService.Listener,
@@ -113,6 +115,25 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
         val actionStrip = ActionStrip.Builder()
             .addAction(action)
             .apply {
+                // beta.84: controles tactiles/navegacion en pantalla del coche.
+                if (state is DisplayState.Mirroring) {
+                    addAction(Action.Builder().setTitle("Atras")
+                        .setOnClickListener { MirrorTouchService.instance?.back() }
+                        .build())
+                    addAction(Action.Builder().setTitle("Inicio")
+                        .setOnClickListener { MirrorTouchService.instance?.home() }
+                        .build())
+                    addAction(Action.Builder().setTitle("Apps")
+                        .setOnClickListener {
+                            screenManager.push(MirrorLauncherScreen(carContext))
+                        }.build())
+                    addAction(Action.Builder().setTitle("Ajustes")
+                        .setOnClickListener {
+                            screenManager.push(MirrorCarSettingsScreen(carContext))
+                        }.build())
+                }
+            }
+            .apply {
                 // With Android Auto, exiting is really restarting the app, so only show the button
                 // when debug mode is enabled to avoid confusion.
                 if (Preferences(carContext).isDebugMode) {
@@ -137,7 +158,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
             is DisplayState.ParkedHaveSurface,
             is DisplayState.DrivingHaveSurface ->
                 carContext.getString(R.string.mirror_state_waiting) +
-                "\nDiag beta.83: estado=" + state.javaClass.simpleName +
+                "\nDiag beta.84: estado=" + state.javaClass.simpleName +
                 " api=" + carContext.carAppApiLevel +
                 " surface=" + ((state as? DisplayState.HaveSurfaceState)
                     ?.surfaceContainer?.let { "${it.width}x${it.height}@${it.dpi}" }
@@ -149,7 +170,13 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
             is DisplayState.Driving ->
                 carContext.getString(R.string.mirror_state_driving)
             is DisplayState.Inactive ->
-                carContext.getString(R.string.mirror_state_inactive)
+                carContext.getString(R.string.mirror_state_inactive) +
+                "\nPrecaucion: activa el espejo solo parado. En marcha no " +
+                "se puede iniciar y la pantalla no debe distraerte." +
+                "\nTactil: " + if (MirrorTouchService.isEnabled(carContext))
+                    "activado, toca y desliza en el coche"
+                    else "falta permiso en el movil (Ajustes > Accesibilidad " +
+                        "> LMB10 Espejo tactil)"
             is DisplayState.Requesting ->
                 carContext.getString(R.string.mirror_state_requesting)
         }
@@ -171,6 +198,13 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
         } else {
             NavigationTemplate.Builder()
                 .setActionStrip(actionStrip)
+                // beta.84: sin Action.PAN el host no entrega onClick/onScroll/
+                // onFling/onScale de la superficie (doc Car App Library).
+                .setMapActionStrip(
+                    ActionStrip.Builder()
+                        .addAction(Action.Builder(Action.PAN).build())
+                        .build()
+                )
                 .build()
         }
     }
@@ -336,6 +370,63 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
         if (newState != null) {
             state = newState
         }
+    }
+
+    // beta.84: tactil superficie coche -> movil via accesibilidad.
+    private var scrollAccX = 0f
+    private var scrollAccY = 0f
+    private var lastClickAt = 0L
+
+    private fun phoneSize(): Pair<Int, Int> {
+        val wm = carContext.getSystemService(WindowManager::class.java)
+        val bounds = wm?.currentWindowMetrics?.bounds
+        return if (bounds != null && bounds.width() > 0)
+            bounds.width() to bounds.height() else 1080 to 2400
+    }
+
+    private fun mapToPhone(x: Float, y: Float): Pair<Float, Float>? {
+        val surface = (state as? DisplayState.HaveSurfaceState)?.surfaceContainer
+            ?: return null
+        if (surface.width <= 0 || surface.height <= 0) return null
+        val (pw, ph) = phoneSize()
+        return (x / surface.width * pw) to (y / surface.height * ph)
+    }
+
+    override fun onClick(x: Float, y: Float) {
+        if (!prefs.touchEnabled || state !is DisplayState.Mirroring) return
+        val now = System.currentTimeMillis()
+        if (now - lastClickAt < 80) return
+        lastClickAt = now
+        val (px, py) = mapToPhone(x, y) ?: return
+        SessionLog.record("touch click")
+        MirrorTouchService.instance?.tap(px, py)
+    }
+
+    override fun onScroll(distanceX: Float, distanceY: Float) {
+        if (!prefs.touchEnabled || state !is DisplayState.Mirroring) return
+        scrollAccX += distanceX; scrollAccY += distanceY
+        if (abs(scrollAccX) < 24 && abs(scrollAccY) < 24) return
+        val (pw, ph) = phoneSize()
+        val cx = pw / 2f; val cy = ph / 2f
+        MirrorTouchService.instance?.swipe(
+            cx, cy, cx - scrollAccX * 2f, cy - scrollAccY * 2f, 180)
+        scrollAccX = 0f; scrollAccY = 0f
+    }
+
+    override fun onFling(velocityX: Float, velocityY: Float) {
+        if (!prefs.touchEnabled || state !is DisplayState.Mirroring) return
+        val (pw, ph) = phoneSize()
+        val cx = pw / 2f; val cy = ph / 2f
+        MirrorTouchService.instance?.swipe(
+            cx, cy,
+            cx + (velocityX / 4f).coerceIn(-pw / 2f, pw / 2f),
+            cy + (velocityY / 4f).coerceIn(-ph / 2f, ph / 2f), 220)
+    }
+
+    override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+        if (!prefs.touchEnabled || state !is DisplayState.Mirroring) return
+        val (px, py) = mapToPhone(focusX, focusY) ?: return
+        MirrorTouchService.instance?.pinch(px, py, scaleFactor)
     }
 
     private fun onStartPressed() {

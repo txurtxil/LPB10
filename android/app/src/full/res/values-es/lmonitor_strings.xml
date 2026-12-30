@@ -77,4 +77,5 @@
     <string name="notification_channel_persistent_desc">Notificación persistente para el mirroring de pantalla</string>
     <string name="notification_mirroring_active">El mirroring de pantalla está activo</string>
     <string name="app_name">LMB10</string>
+    <string name="mirror_touch_desc">Permite tocar y deslizar en la pantalla del coche para controlar el movil durante el espejo. No lee el contenido de la pantalla.</string>
 </resources>
