@@ -115,7 +115,8 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
         val actionStrip = ActionStrip.Builder()
             .addAction(action)
             .apply {
-                // beta.84: controles tactiles/navegacion en pantalla del coche.
+                // beta.86: max 4 acciones en ActionStrip (Stop+Atras+Inicio+Ajustes);
+                // beta.84 metia 5 (con Apps) y el host rechazaba la plantilla.
                 if (state is DisplayState.Mirroring) {
                     addAction(Action.Builder().setTitle("Atras")
                         .setOnClickListener { MirrorTouchService.instance?.back() }
@@ -123,10 +124,6 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
                     addAction(Action.Builder().setTitle("Inicio")
                         .setOnClickListener { MirrorTouchService.instance?.home() }
                         .build())
-                    addAction(Action.Builder().setTitle("Apps")
-                        .setOnClickListener {
-                            screenManager.push(MirrorLauncherScreen(carContext))
-                        }.build())
                     addAction(Action.Builder().setTitle("Ajustes")
                         .setOnClickListener {
                             screenManager.push(MirrorCarSettingsScreen(carContext))
@@ -136,7 +133,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
             .apply {
                 // With Android Auto, exiting is really restarting the app, so only show the button
                 // when debug mode is enabled to avoid confusion.
-                if (Preferences(carContext).isDebugMode) {
+                if (Preferences(carContext).isDebugMode && state !is DisplayState.Mirroring) {
                     addAction(
                         Action.Builder()
                             .setTitle(carContext.getString(R.string.mirror_button_exit))
@@ -158,7 +155,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
             is DisplayState.ParkedHaveSurface,
             is DisplayState.DrivingHaveSurface ->
                 carContext.getString(R.string.mirror_state_waiting) +
-                "\nDiag beta.85: estado=" + state.javaClass.simpleName +
+                "\nDiag beta.86: estado=" + state.javaClass.simpleName +
                 " api=" + carContext.carAppApiLevel +
                 " surface=" + ((state as? DisplayState.HaveSurfaceState)
                     ?.surfaceContainer?.let { "${it.width}x${it.height}@${it.dpi}" }
@@ -198,13 +195,17 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
         } else {
             NavigationTemplate.Builder()
                 .setActionStrip(actionStrip)
-                // beta.84: sin Action.PAN el host no entrega onClick/onScroll/
-                // onFling/onScale de la superficie (doc Car App Library).
-                .setMapActionStrip(
-                    ActionStrip.Builder()
-                        .addAction(Action.Builder(Action.PAN).build())
-                        .build()
-                )
+                .apply {
+                    // beta.86: PAN solo con tactil activado a mano; por
+                    // defecto la plantilla es la de beta.83 que funcionaba.
+                    if (prefs.touchEnabled) {
+                        setMapActionStrip(
+                            ActionStrip.Builder()
+                                .addAction(Action.Builder(Action.PAN).build())
+                                .build()
+                        )
+                    }
+                }
                 .build()
         }
     }

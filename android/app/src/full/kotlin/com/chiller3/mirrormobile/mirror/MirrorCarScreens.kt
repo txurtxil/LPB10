@@ -26,7 +26,7 @@ class MirrorLauncherScreen(carContext: CarContext) : Screen(carContext) {
         val prefs = Preferences(carContext)
         val apps = carContext.queryLauncherApps()
             .filter { it.packageName in prefs.launcherApps }
-            .take(12)
+            .take(6) // beta.86: limite host 6
         val list = ItemList.Builder()
         if (apps.isEmpty()) {
             list.addItem(Row.Builder()
@@ -98,6 +98,42 @@ class MirrorCarSettingsScreen(carContext: CarContext) : Screen(carContext) {
                 { prefs.autoStart }, { prefs.autoStart = it }))
             .addItem(toggleRow("Pantalla despierta", "Wake lock en el movil",
                 { prefs.wakeLock }, { prefs.wakeLock = it }))
+            .addItem(Row.Builder().setTitle("Apps")
+                .addText("Launcher del espejo")
+                .setOnClickListener {
+                    screenManager.push(MirrorLauncherScreen(carContext))
+                }.build())
+            .addItem(Row.Builder().setTitle("Mas ajustes")
+                .addText("Horizontal, desconexion, volumen")
+                .setOnClickListener {
+                    screenManager.push(MirrorCarMoreSettingsScreen(carContext))
+                }.build())
+        return ListTemplate.Builder()
+            .setTitle("Espejo · ajustes")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+
+    private fun volume(dir: Int) {
+        val am = carContext.getSystemService(AudioManager::class.java)
+        am?.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+            if (dir > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+            AudioManager.FLAG_SHOW_UI)
+    }
+}
+
+/** beta.86: segunda pagina de ajustes (host: max 6 filas por lista). */
+class MirrorCarMoreSettingsScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val prefs = Preferences(carContext)
+        fun toggleRow(title: String, desc: String, get: () -> Boolean,
+                      set: (Boolean) -> Unit): Row =
+            Row.Builder().setTitle(title).addText(desc)
+                .setToggle(Toggle.Builder { v -> set(v); invalidate() }
+                    .setChecked(get()).build())
+                .build()
+        val list = ItemList.Builder()
             .addItem(toggleRow("Forzar horizontal", "Rotacion del movil",
                 { prefs.forceHorizontal }, { prefs.forceHorizontal = it }))
             .addItem(toggleRow("Parar al desconectar", "Libera la captura",
@@ -107,7 +143,7 @@ class MirrorCarSettingsScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(Row.Builder().setTitle("Volumen -")
                 .setOnClickListener { volume(-1) }.build())
         return ListTemplate.Builder()
-            .setTitle("Espejo · ajustes")
+            .setTitle("Espejo · mas ajustes")
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()

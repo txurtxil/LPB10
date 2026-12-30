@@ -13,14 +13,14 @@ void main() {
     });
     test('diagnostico visible MessageTemplate antes del espejo', () {
       expect(screen, contains('MirrorDiagScreen'));
-      expect(screen, contains('Diag beta.85'));
+      expect(screen, contains('Diag beta.86'));
       expect(service, contains('MirrorDiagScreen(carContext)'));
     });
     test('dialogo captura en pantalla del movil, como LMonitor original', () {
       expect(state, contains('ActivityOptions.makeBasic()'));
     });
-    test('version beta.85', () {
-      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.317-beta.85+2026123002'));
+    test('version beta.86', () {
+      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.318-beta.86+2026123003'));
     });
   });
 }
