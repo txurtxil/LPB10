@@ -24,6 +24,10 @@ class Preferences(context: Context) {
         private const val PREF_HEIGHT_OFFSET = "height_offset"
         private const val PREF_FORCE_HORIZONTAL = "force_horizontal"
         const val PREF_TOUCH_ENABLED = "touch_enabled_v86" // beta.86: apagado por defecto
+        private const val PREF_PHONE_BLACKOUT = "phone_blackout"
+        private const val PREF_MEDIA_BUTTONS = "media_buttons"
+        private const val PREF_SAVED_BRIGHTNESS = "saved_brightness"
+        private const val PREF_SAVED_BRIGHTNESS_MODE = "saved_brightness_mode"
 
         // Presets del umbral de velocidad (m/s), se ciclan al tocar la preferencia.
         // 0.001f es el valor original de upstream; se mantiene como preset[0] para que
@@ -95,6 +99,29 @@ class Preferences(context: Context) {
     var touchEnabled: Boolean
         get() = prefs.getBoolean(PREF_TOUCH_ENABLED, false)
         set(enabled) = prefs.edit { putBoolean(PREF_TOUCH_ENABLED, enabled) }
+
+    // beta.87: pantalla del movil en negro mientras el espejo captura
+    // (capa FLAG_SECURE excluida de la captura o brillo minimo de reserva).
+    var phoneBlackout: Boolean
+        get() = prefs.getBoolean(PREF_PHONE_BLACKOUT, true)
+        set(enabled) = prefs.edit { putBoolean(PREF_PHONE_BLACKOUT, enabled) }
+
+    // beta.87: media session propia para botones del volante en marcha
+    // (pausa/siguiente/anterior). Si interfiriera con la app que suena,
+    // se apaga aqui y el volante sigue yendo a esa app.
+    var mediaButtons: Boolean
+        get() = prefs.getBoolean(PREF_MEDIA_BUTTONS, true)
+        set(enabled) = prefs.edit { putBoolean(PREF_MEDIA_BUTTONS, enabled) }
+
+    // Brillo guardado antes de atenuar (reserva sin permiso overlay);
+    // -1 = nada guardado. Se restaura al parar el espejo.
+    var savedBrightness: Int
+        get() = prefs.getInt(PREF_SAVED_BRIGHTNESS, -1)
+        set(value) = prefs.edit { putInt(PREF_SAVED_BRIGHTNESS, value) }
+
+    var savedBrightnessMode: Int
+        get() = prefs.getInt(PREF_SAVED_BRIGHTNESS_MODE, -1)
+        set(value) = prefs.edit { putInt(PREF_SAVED_BRIGHTNESS_MODE, value) }
 
     var forceHorizontal: Boolean
         get() = prefs.getBoolean(PREF_FORCE_HORIZONTAL, false)

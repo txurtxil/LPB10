@@ -3,6 +3,7 @@ package com.chiller3.mirrormobile.mirror
 import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
@@ -96,15 +97,15 @@ class MirrorCarSettingsScreen(carContext: CarContext) : Screen(carContext) {
                 { prefs.touchEnabled }, { prefs.touchEnabled = it }))
             .addItem(toggleRow("Inicio automatico", "Al conectar, parado",
                 { prefs.autoStart }, { prefs.autoStart = it }))
-            .addItem(toggleRow("Pantalla despierta", "Wake lock en el movil",
-                { prefs.wakeLock }, { prefs.wakeLock = it }))
+            .addItem(toggleRow("Movil en negro", "Pantalla del movil apagada al capturar",
+                { prefs.phoneBlackout }, { prefs.phoneBlackout = it }))
             .addItem(Row.Builder().setTitle("Apps")
                 .addText("Launcher del espejo")
                 .setOnClickListener {
                     screenManager.push(MirrorLauncherScreen(carContext))
                 }.build())
             .addItem(Row.Builder().setTitle("Mas ajustes")
-                .addText("Horizontal, desconexion, volumen")
+                .addText("Media, horizontal, desconexion")
                 .setOnClickListener {
                     screenManager.push(MirrorCarMoreSettingsScreen(carContext))
                 }.build())
@@ -133,15 +134,33 @@ class MirrorCarMoreSettingsScreen(carContext: CarContext) : Screen(carContext) {
                 .setToggle(Toggle.Builder { v -> set(v); invalidate() }
                     .setChecked(get()).build())
                 .build()
+        // beta.87: 6 filas exactas. Media (parado; en marcha volante/voz),
+        // volumen lo hace el volante, fuera filas de volumen.
         val list = ItemList.Builder()
+            .addItem(Row.Builder().setTitle("Pausa / Reanudar")
+                .addText("App que suena")
+                .setOnClickListener {
+                    MediaButtons.dispatch(carContext,
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                }.build())
+            .addItem(Row.Builder().setTitle("Siguiente")
+                .addText("App que suena")
+                .setOnClickListener {
+                    MediaButtons.dispatch(carContext,
+                        KeyEvent.KEYCODE_MEDIA_NEXT)
+                }.build())
+            .addItem(Row.Builder().setTitle("Anterior")
+                .addText("App que suena")
+                .setOnClickListener {
+                    MediaButtons.dispatch(carContext,
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                }.build())
+            .addItem(toggleRow("Pantalla despierta", "Wake lock en el movil",
+                { prefs.wakeLock }, { prefs.wakeLock = it }))
             .addItem(toggleRow("Forzar horizontal", "Rotacion del movil",
                 { prefs.forceHorizontal }, { prefs.forceHorizontal = it }))
             .addItem(toggleRow("Parar al desconectar", "Libera la captura",
                 { prefs.stopOnDisconnect }, { prefs.stopOnDisconnect = it }))
-            .addItem(Row.Builder().setTitle("Volumen +")
-                .setOnClickListener { volume(1) }.build())
-            .addItem(Row.Builder().setTitle("Volumen -")
-                .setOnClickListener { volume(-1) }.build())
         return ListTemplate.Builder()
             .setTitle("Espejo · mas ajustes")
             .setHeaderAction(Action.BACK)

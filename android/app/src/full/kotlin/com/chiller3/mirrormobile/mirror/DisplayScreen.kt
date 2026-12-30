@@ -155,7 +155,7 @@ class DisplayScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
             is DisplayState.ParkedHaveSurface,
             is DisplayState.DrivingHaveSurface ->
                 carContext.getString(R.string.mirror_state_waiting) +
-                "\nDiag beta.86: estado=" + state.javaClass.simpleName +
+                "\nDiag beta.87: estado=" + state.javaClass.simpleName +
                 " api=" + carContext.carAppApiLevel +
                 " surface=" + ((state as? DisplayState.HaveSurfaceState)
                     ?.surfaceContainer?.let { "${it.width}x${it.height}@${it.dpi}" }

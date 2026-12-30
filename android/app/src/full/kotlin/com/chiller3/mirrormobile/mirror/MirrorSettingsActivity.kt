@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.net.Uri
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
@@ -58,6 +59,40 @@ class MirrorSettingsActivity : Activity() {
         })
         root.addView(switch("Control tactil activado",
             { prefs.touchEnabled }, { prefs.touchEnabled = it }))
+        root.addView(title("Pantalla del movil en negro"))
+        root.addView(switch("Movil en negro mientras captura",
+            { prefs.phoneBlackout }, { prefs.phoneBlackout = it }))
+        val blackoutState = TextView(this)
+        blackoutState.text = if (PhoneBlackout.canOverlay(this))
+            "Capa negra: permiso CONCEDIDO. El movil se ve negro y el " +
+                "coche sigue viendo la app. Toca el movil para despertarlo " +
+                "10 s; al parar el espejo se restaura solo."
+        else
+            "Capa negra: falta permiso de mostrar sobre otras apps. Sin " +
+                "el se usa brillo minimo de reserva (si el permiso de " +
+                "ajustes del sistema esta concedido) y se restaura al parar."
+        root.addView(blackoutState)
+        root.addView(Button(this).apply {
+            text = "Permitir capa negra (overlay)"
+            setOnClickListener {
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + packageName)))
+            }
+        })
+        root.addView(title("En marcha sin tocar pantalla"))
+        root.addView(switch("Botones del volante (media session)",
+            { prefs.mediaButtons }, { prefs.mediaButtons = it }))
+        root.addView(TextView(this).apply {
+            text = "Volante: pausa/reanudar, siguiente, anterior y volumen " +
+                "controlan la app que suena. Voz: Ok Google, pausa / " +
+                "siguiente / anterior / sube el volumen. Encadenado: " +
+                "prepara la lista parado y deja el autoplay de la app; " +
+                "en marcha solo volante o voz, sin tocar la pantalla. " +
+                "Si el volante dejara de responder a la app, apaga el " +
+                "interruptor de arriba."
+            setPadding(0, 8, 0, 8)
+        })
         root.addView(title("Comportamiento"))
         root.addView(switch("Inicio automatico al conectar parado",
             { prefs.autoStart }, { prefs.autoStart = it }))

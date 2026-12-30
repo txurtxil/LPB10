@@ -148,6 +148,9 @@ class CaptureService : Service() {
 
     inner class ProjectionCallback : MediaProjection.Callback() {
         override fun onStop() {
+            // beta.87: restaurar movil (negro/brillo) y media session.
+            PhoneBlackout.stop(this@CaptureService)
+            MediaButtons.stop()
             projectionListener?.onCaptureStopped()
 
             projection!!.unregisterCallback(this)
@@ -259,6 +262,9 @@ class CaptureService : Service() {
                     null,
                 )
             }
+            // beta.87: captura en marcha -> movil en negro + botones volante.
+            PhoneBlackout.start(this@CaptureService)
+            MediaButtons.start(this@CaptureService)
         }
 
         /**
@@ -271,6 +277,9 @@ class CaptureService : Service() {
          */
         @MainThread
         fun stopCapture(detach: Boolean) {
+            // beta.87: al soltar la superficie el movil vuelve a verse.
+            PhoneBlackout.stop(this@CaptureService)
+            MediaButtons.stop()
             virtualDisplay?.surface = null
 
             if (!detach) {
