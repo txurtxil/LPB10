@@ -18,8 +18,8 @@ void main() {
     test('fallback plantilla API menor que 7', () {
       expect(screen, contains('carAppApiLevel < 7'));
     });
-    test('version beta.87', () {
-      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.319-beta.87+2026123004'));
+    test('version beta.88', () {
+      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.320-beta.88+2026123005'));
     });
   });
 }

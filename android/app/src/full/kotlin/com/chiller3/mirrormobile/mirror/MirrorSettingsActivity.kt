@@ -59,21 +59,34 @@ class MirrorSettingsActivity : Activity() {
         })
         root.addView(switch("Control tactil activado",
             { prefs.touchEnabled }, { prefs.touchEnabled = it }))
-        root.addView(title("Pantalla del movil en negro"))
-        root.addView(switch("Movil en negro mientras captura",
+        root.addView(title("Pantalla del movil oscura"))
+        root.addView(switch("Movil oscuro mientras captura (brillo minimo)",
             { prefs.phoneBlackout }, { prefs.phoneBlackout = it }))
         val blackoutState = TextView(this)
-        blackoutState.text = if (PhoneBlackout.canOverlay(this))
-            "Capa negra: permiso CONCEDIDO. El movil se ve negro y el " +
-                "coche sigue viendo la app. Toca el movil para despertarlo " +
-                "10 s; al parar el espejo se restaura solo."
+        blackoutState.text = if (PhoneBlackout.canWriteSettings(this))
+            "Brillo minimo: permiso CONCEDIDO. Al capturar, el movil baja " +
+                "al brillo minimo y el coche sigue viendo la app normal; " +
+                "al parar el espejo se restaura tu brillo."
         else
-            "Capa negra: falta permiso de mostrar sobre otras apps. Sin " +
-                "el se usa brillo minimo de reserva (si el permiso de " +
-                "ajustes del sistema esta concedido) y se restaura al parar."
+            "Brillo minimo: falta permiso de modificar ajustes del " +
+                "sistema. Sin el, el movil queda encendido mientras " +
+                "captura (la capa negra de beta.87 se replicaba en el " +
+                "coche y ya no se usa por defecto)."
         root.addView(blackoutState)
         root.addView(Button(this).apply {
-            text = "Permitir capa negra (overlay)"
+            text = "Permitir brillo minimo (ajustes del sistema)"
+            setOnClickListener {
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:" + packageName)))
+            }
+        })
+        root.addView(switch(
+            "Experimental: capa negra overlay (puede replicarse en el coche)",
+            { prefs.blackoutOverlayExperimental },
+            { prefs.blackoutOverlayExperimental = it }))
+        root.addView(Button(this).apply {
+            text = "Permitir overlay experimental"
             setOnClickListener {
                 startActivity(Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,

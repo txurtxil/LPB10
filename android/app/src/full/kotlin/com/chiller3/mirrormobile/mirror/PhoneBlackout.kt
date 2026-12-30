@@ -14,24 +14,25 @@ import android.view.WindowManager
 import com.chiller3.mirrormobile.Preferences
 
 /**
- * beta.87: pantalla del movil en negro mientras el espejo captura, para no
- * duplicar coche + movil. LMonitor/MirrorMobile original no traia nada de
- * esto (verificado en el fuente); es nuevo.
+ * beta.88: movil oscuro mientras el espejo captura, para no duplicar
+ * coche + movil. Correccion de beta.87 tras prueba real en Fold6/B10:
+ * la capa negra FLAG_SECURE SE REPLICABA en el mirror del coche.
+ * Precedente Android: una ventana segura no se excluye de MediaProjection
+ * revelando lo de debajo; la capa segura se compone EN NEGRO en la captura
+ * (screenshots/grabacion/compartir: rectangulo negro). La premisa de
+ * beta.87 era falsa.
  *
- * Via principal: capa negra a pantalla completa con FLAG_SECURE. Una ventana
- * segura no aparece en capturas ni en displays no seguros, asi que el movil
- * se ve negro pero MediaProjection sigue capturando la app de debajo y el
- * coche no se entera. Apagar la pantalla de verdad cortaria la captura.
- * Requiere permiso "mostrar sobre otras apps" (SYSTEM_ALERT_WINDOW).
+ * Via principal (defecto): brillo del sistema al minimo. El brillo es del
+ * panel, la captura es del framebuffer: el coche sigue viendo la app con
+ * su brillo normal y el movil queda casi negro. Guarda brillo y modo y
+ * los restaura al parar. Requiere WRITE_SETTINGS concedido
+ * (Ajustes > Espejo LMonitor > Permitir brillo minimo). Sin ese permiso
+ * el movil queda encendido: NO se cae al overlay, porque eso pondria el
+ * coche en negro.
  *
- * Reserva sin ese permiso: brillo del sistema al minimo (el brillo es del
- * panel, la captura es del framebuffer: no afecta al coche), restaurando
- * brillo y modo anteriores al parar. Requiere WRITE_SETTINGS concedido.
+ * Overlay negro: solo experimental y apagado por defecto
+ * (blackoutOverlayExperimental). Puede replicarse en el mirror.
  *
- * Toque en el movil: despierta 10 s (capa oculta) y vuelve a negro solo.
- * Si el tactil desde el coche esta activado, la capa es NOT_TOUCHABLE para
- * no comerse los gestos de accesibilidad inyectados; entonces el movil se
- * despierta parando el espejo o con el boton de encendido.
  * Nunca debe tumbar el espejo: todo va en try/catch.
  */
 object PhoneBlackout {
@@ -47,12 +48,17 @@ object PhoneBlackout {
 
     fun canOverlay(context: Context): Boolean = Settings.canDrawOverlays(context)
 
+    fun canWriteSettings(context: Context): Boolean =
+        Settings.System.canWrite(context)
+
     fun start(context: Context) {
         if (isActive) return
         val prefs = Preferences(context)
         if (!prefs.phoneBlackout) return
         try {
-            if (canOverlay(context)) {
+            if (prefs.blackoutOverlayExperimental && canOverlay(context)) {
+                // Experimental apagado por defecto: puede replicarse en
+                // el mirror (probado en Fold6 beta.87).
                 showOverlay(context, prefs)
             } else {
                 dimBrightness(context, prefs)
@@ -111,7 +117,7 @@ object PhoneBlackout {
         }
         wm.addView(v, params)
         view = v
-        Log.i(TAG, "phone blackout overlay on (FLAG_SECURE, excluded from capture)")
+        Log.i(TAG, "phone blackout EXPERIMENTAL overlay on (may replicate in mirror)")
     }
 
     private fun wakeTemporarily(v: View) {
@@ -126,8 +132,8 @@ object PhoneBlackout {
 
     private fun dimBrightness(context: Context, prefs: Preferences) {
         if (!Settings.System.canWrite(context)) {
-            Log.w(TAG, "blackout: no overlay permission and no WRITE_SETTINGS; " +
-                "phone stays lit (grant overlay in Espejo ajustes)")
+            Log.w(TAG, "blackout: no WRITE_SETTINGS; phone stays lit " +
+                "(grant Permitir brillo minimo in Espejo ajustes)")
             return
         }
         val resolver = context.contentResolver
@@ -142,7 +148,7 @@ object PhoneBlackout {
             Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
         Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 1)
         dimmed = true
-        Log.i(TAG, "phone blackout fallback: system brightness minimum")
+        Log.i(TAG, "phone dark: system brightness minimum (capture unaffected)")
     }
 
     private fun restoreBrightness(context: Context, prefs: Preferences) {

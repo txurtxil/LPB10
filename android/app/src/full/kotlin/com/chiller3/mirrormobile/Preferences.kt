@@ -25,6 +25,7 @@ class Preferences(context: Context) {
         private const val PREF_FORCE_HORIZONTAL = "force_horizontal"
         const val PREF_TOUCH_ENABLED = "touch_enabled_v86" // beta.86: apagado por defecto
         private const val PREF_PHONE_BLACKOUT = "phone_blackout"
+        private const val PREF_BLACKOUT_OVERLAY_EXP = "blackout_overlay_exp_v88"
         private const val PREF_MEDIA_BUTTONS = "media_buttons"
         private const val PREF_SAVED_BRIGHTNESS = "saved_brightness"
         private const val PREF_SAVED_BRIGHTNESS_MODE = "saved_brightness_mode"
@@ -100,8 +101,9 @@ class Preferences(context: Context) {
         get() = prefs.getBoolean(PREF_TOUCH_ENABLED, false)
         set(enabled) = prefs.edit { putBoolean(PREF_TOUCH_ENABLED, enabled) }
 
-    // beta.87: pantalla del movil en negro mientras el espejo captura
-    // (capa FLAG_SECURE excluida de la captura o brillo minimo de reserva).
+    // beta.88: movil oscuro mientras captura = brillo minimo del sistema
+    // (beta.87 capa FLAG_SECURE se replicaba en negro en el coche: una
+    // ventana segura se captura EN NEGRO, no se excluye revelando debajo).
     var phoneBlackout: Boolean
         get() = prefs.getBoolean(PREF_PHONE_BLACKOUT, true)
         set(enabled) = prefs.edit { putBoolean(PREF_PHONE_BLACKOUT, enabled) }
@@ -109,11 +111,17 @@ class Preferences(context: Context) {
     // beta.87: media session propia para botones del volante en marcha
     // (pausa/siguiente/anterior). Si interfiriera con la app que suena,
     // se apaga aqui y el volante sigue yendo a esa app.
+    // beta.88: overlay negro solo experimental, APAGADO por defecto. En el
+    // Fold6/Android 17 de Juan Carlos la capa se replica en el mirror.
+    var blackoutOverlayExperimental: Boolean
+        get() = prefs.getBoolean(PREF_BLACKOUT_OVERLAY_EXP, false)
+        set(enabled) = prefs.edit { putBoolean(PREF_BLACKOUT_OVERLAY_EXP, enabled) }
+
     var mediaButtons: Boolean
         get() = prefs.getBoolean(PREF_MEDIA_BUTTONS, true)
         set(enabled) = prefs.edit { putBoolean(PREF_MEDIA_BUTTONS, enabled) }
 
-    // Brillo guardado antes de atenuar (reserva sin permiso overlay);
+    // Brillo guardado antes de atenuar (via principal beta.88);
     // -1 = nada guardado. Se restaura al parar el espejo.
     var savedBrightness: Int
         get() = prefs.getInt(PREF_SAVED_BRIGHTNESS, -1)

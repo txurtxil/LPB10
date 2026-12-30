@@ -20,9 +20,9 @@ void main() {
       expect(play, contains('BuildConfig.VERSION_NAME'));
     });
 
-    test('version beta.87', () {
+    test('version beta.88', () {
       expect(File('pubspec.yaml').readAsStringSync(),
-          contains('version: 3.60.319-beta.87+2026123004'));
+          contains('version: 3.60.320-beta.88+2026123005'));
     });
   });
 

@@ -97,7 +97,7 @@ class MirrorCarSettingsScreen(carContext: CarContext) : Screen(carContext) {
                 { prefs.touchEnabled }, { prefs.touchEnabled = it }))
             .addItem(toggleRow("Inicio automatico", "Al conectar, parado",
                 { prefs.autoStart }, { prefs.autoStart = it }))
-            .addItem(toggleRow("Movil en negro", "Pantalla del movil apagada al capturar",
+            .addItem(toggleRow("Movil oscuro", "Brillo minimo del movil al capturar",
                 { prefs.phoneBlackout }, { prefs.phoneBlackout = it }))
             .addItem(Row.Builder().setTitle("Apps")
                 .addText("Launcher del espejo")

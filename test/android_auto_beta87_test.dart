@@ -11,11 +11,12 @@ void main() {
     final manifest = File('android/app/src/full/AndroidManifest.xml').readAsStringSync();
     test('movil en negro activado por defecto, apagable', () {
       expect(prefs, contains('getBoolean(PREF_PHONE_BLACKOUT, true)'));
-      expect(settings, contains('Movil en negro mientras captura'));
-      expect(car, contains('Movil en negro'));
+      expect(settings, contains('Movil oscuro mientras captura'));
+      expect(car, contains('Movil oscuro'));
     });
-    test('capa FLAG_SECURE excluida de captura, toque despierta 10 s', () {
-      expect(blackout, contains('FLAG_SECURE'));
+    test('overlay experimental apagado, no defecto beta.88', () {
+      expect(blackout, contains('blackoutOverlayExperimental && canOverlay'));
+      expect(prefs, contains('getBoolean(PREF_BLACKOUT_OVERLAY_EXP, false)'));
       expect(blackout, contains('TYPE_APPLICATION_OVERLAY'));
       expect(blackout, contains('WAKE_MS = 10_000L'));
       expect(manifest, contains('SYSTEM_ALERT_WINDOW'));
@@ -41,8 +42,8 @@ void main() {
     test('limites beta.86 intactos: listas max 6', () {
       expect(car, contains('.take(6)'));
     });
-    test('version beta.87', () {
-      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.319-beta.87+2026123004'));
+    test('version beta.88', () {
+      expect(File('pubspec.yaml').readAsStringSync(), contains('version: 3.60.320-beta.88+2026123005'));
     });
   });
 }
